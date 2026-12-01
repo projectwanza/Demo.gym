@@ -611,5 +611,182 @@ window.addEventListener('pagehide', stopCam);
   try { new MutationObserver(gymName).observe(Q('gymH'), { childList: true, subtree: true, characterData: true }); } catch (e) {}
 })();
 </script>
+<script>
+/* ===== HEADER SOCIAL ICONS + ENQUIRY / APPLY / ATTENDANCE BUTTONS (added - nothing existing is changed) =====
+   Paste this whole block just ABOVE the last two lines of Attendance.html (the closing body tag and the closing html tag),
+   i.e. after the existing rating / feedback script. */
+(function () {
+  var Q = function (id) { return document.getElementById(id); };
+
+  /* ---------- icons ---------- */
+  var ICON = {
+    ig: '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="#fff" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/></g><circle cx="17.3" cy="6.7" r="1.2" fill="#fff"/></svg>',
+    fb: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M13.5 21v-8h2.7l.4-3.2h-3.1V7.9c0-.9.3-1.5 1.6-1.5h1.7V3.5c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.5-4 4.1v2.3H7.7V13h2.7v8h3.1z"/></svg>',
+    map: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" fill-rule="evenodd" d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg>',
+    tel: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M6.6 10.8c1.4 2.8 3.8 5.1 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.6 21 3 13.4 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.3.2 2.5.6 3.6.1.3 0 .7-.2 1L6.6 10.8z"/></svg>',
+    wa: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#fff" d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></svg>'
+  };
+  var BG = { ig: 'radial-gradient(circle at 30% 107%,#fdf497 0%,#fdf497 5%,#fd5949 45%,#d6249f 60%,#285aeb 90%)', fb: '#1877f2', map: '#ea4335', tel: '#0a84ff', wa: '#25d366' };
+  var TTL = { ig: 'Instagram', fb: 'Facebook', map: 'Google Maps', tel: 'Call us', wa: 'WhatsApp' };
+  var QI = {
+    enq: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
+    app: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9z"/><path d="M9 14l2 2 4-4"/></svg>',
+    att: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M16 11l2 2 4-4"/></svg>'
+  };
+
+  /* ---------- CSS ---------- */
+  var css = document.createElement('style');
+  css.textContent =
+    '.soc{display:flex;justify-content:center;gap:12px;margin-top:14px;flex-wrap:wrap}' +
+    '.soc a{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 6px 16px rgba(0,0,0,.35);transition:transform .15s}' +
+    '.soc a:hover{transform:translateY(-2px)}.soc a:active{transform:scale(.92)}' +
+    '.soc svg{width:23px;height:23px;display:block}' +
+    'body:not([data-s="s1"]) .soc{display:none}' +
+    '.qa{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}' +
+    '.qa button{border:0;border-radius:14px;padding:11px 4px 10px;font:800 12px Inter,sans-serif;letter-spacing:.4px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;background:#ffedd5;color:#c2410c;transition:transform .1s}' +
+    '.qa button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}' +
+    '.qa button.pri{background:var(--acc);color:#fff}.qa button:active{transform:scale(.96)}' +
+    '.qo{position:fixed;inset:0;z-index:1000;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;animation:qfade .2s ease}' +
+    '.qm{width:100%;max-width:460px;max-height:92dvh;overflow:auto;background:#fff;border-radius:24px 24px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));animation:up .3s ease}' +
+    '.qm h3{margin:0 0 6px;font-size:19px;font-weight:800}' +
+    '.qx{float:right;border:0;background:#f3f4f6;width:34px;height:34px;border-radius:50%;font-size:20px;line-height:1;cursor:pointer;color:var(--mut)}' +
+    '.qm label{display:block;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.5px;margin:12px 0 5px}' +
+    '.qm input,.qm select,.qm textarea{width:100%;border:2px solid var(--line);border-radius:12px;padding:0 12px;height:46px;font:600 15px Inter,sans-serif;color:var(--ink);background:#f9fafb;outline:none;text-transform:none;letter-spacing:0;transition:.2s}' +
+    '.qm textarea{height:auto;min-height:84px;padding:10px 12px;resize:vertical;font-weight:500}' +
+    '.qm input:focus,.qm select:focus,.qm textarea:focus{border-color:var(--acc);background:#fff;box-shadow:0 0 0 4px rgba(249,115,22,.15)}' +
+    '.qm .btn{margin-top:16px}' +
+    '.qph{display:flex;align-items:center;gap:12px}' +
+    '.qph .pv{width:64px;height:64px;border-radius:50%;background:#f3f4f6;border:2px dashed #d1d5db;display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:26px;flex:none}' +
+    '.qph .pv img{width:100%;height:100%;object-fit:cover}' +
+    '.qph button{border:0;background:#ffedd5;color:#c2410c;font:800 13px Inter,sans-serif;padding:10px 14px;border-radius:10px;cursor:pointer}' +
+    '.qok{text-align:center;padding:14px 6px 6px}.qok .t{font-size:46px;line-height:1}.qok b{display:block;font-size:18px;margin:8px 0 4px}.qok p{margin:0 0 4px;color:var(--mut);font-size:14px}' +
+    '@keyframes qfade{from{opacity:0}to{opacity:1}}';
+  document.head.appendChild(css);
+
+  /* ---------- 1) social icons directly under "Welcome to ..." ---------- */
+  var soc = document.createElement('div'); soc.className = 'soc'; soc.id = 'soc'; soc.hidden = true;
+  Q('gymH').insertAdjacentElement('afterend', soc);
+  function okUrl(u) { return /^https:\/\//i.test(u || ''); }
+  function okNum(x) { return /^\d{10,15}$/.test(x || ''); }
+  function drawSoc(s) {
+    s = s || {}; soc.innerHTML = '';
+    var L = [];
+    if (okUrl(s.ig)) L.push(['ig', s.ig]);
+    if (okUrl(s.fb)) L.push(['fb', s.fb]);
+    if (okUrl(s.map)) L.push(['map', s.map]);
+    if (okNum(s.tel)) L.push(['tel', 'tel:+' + s.tel]);
+    if (okNum(s.wa)) L.push(['wa', 'https://wa.me/' + s.wa]);
+    L.forEach(function (x) {
+      var a = document.createElement('a'); a.href = x[1]; a.title = TTL[x[0]]; a.setAttribute('aria-label', TTL[x[0]]);
+      a.style.background = BG[x[0]]; a.innerHTML = ICON[x[0]];
+      if (x[0] !== 'tel') { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+      soc.appendChild(a);
+    });
+    soc.hidden = !L.length;            /* nothing configured -> no icons and no blank space */
+  }
+  try { var ci = JSON.parse(localStorage.getItem('gs_info') || 'null'); if (ci) drawSoc(ci.social); } catch (e) {}
+  var _applyInfo = window.applyInfo;
+  window.applyInfo = function (d) { if (typeof _applyInfo === 'function') _applyInfo(d); try { drawSoc(d && d.social); } catch (e) {} };
+
+  /* ---------- 2) three quick buttons directly under "Tap a star to rate" ---------- */
+  var qa = document.createElement('div'); qa.className = 'qa'; qa.id = 'qa';
+  qa.innerHTML =
+    '<button type="button" id="qaEnq">' + QI.enq + 'ENQUIRY</button>' +
+    '<button type="button" id="qaApp">' + QI.app + 'APPLY</button>' +
+    '<button type="button" id="qaAtt" class="pri">' + QI.att + 'ATTENDANCE</button>';
+  Q('rvLbl').insertAdjacentElement('afterend', qa);
+
+  /* ATTENDANCE: smooth scroll to the existing Member ID section (attendance itself is untouched) */
+  Q('qaAtt').onclick = function () {
+    var sh = document.querySelector('.sheet'); if (sh) sh.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  /* ---------- popup helpers ---------- */
+  var ov = null;
+  function closeQ() { if (ov) { ov.remove(); ov = null; document.body.style.overflow = ''; } }
+  function openQ(html) {
+    closeQ();
+    ov = document.createElement('div'); ov.className = 'qo';
+    ov.innerHTML = '<div class="qm" role="dialog" aria-modal="true"><button type="button" class="qx" id="qClose" aria-label="Close">&times;</button>' + html + '</div>';
+    ov.addEventListener('click', function (e) { if (e.target === ov) closeQ(); });
+    document.body.appendChild(ov); document.body.style.overflow = 'hidden';
+    Q('qClose').onclick = closeQ;
+  }
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeQ(); });
+  function done(title, text) {
+    ov.querySelector('.qm').innerHTML = '<div class="qok"><div class="t">&#9989;</div><b>' + title + '</b><p>' + text + '</p></div><button type="button" class="btn" id="qDone">CLOSE</button>';
+    Q('qDone').onclick = closeQ;
+  }
+  function mob10(v) { var m = String(v || '').replace(/\D/g, ''); return m.length > 10 ? m.slice(-10) : m; }
+  var MSG = '<div class="msg bad" id="qErr"></div>';
+
+  /* ENQUIRY: saved in Feedback / Complaint list as "[Enquiry]" */
+  Q('qaEnq').onclick = function () {
+    openQ('<h3>Enquiry</h3>' +
+      '<label for="qeName">Your Name *</label><input id="qeName" type="text" maxlength="60" autocomplete="name" placeholder="Your name">' +
+      '<label for="qeMob">Mobile Number *</label><input id="qeMob" type="tel" inputmode="numeric" maxlength="14" autocomplete="tel" placeholder="10-digit mobile number">' +
+      '<label for="qeMsg">Your Enquiry *</label><textarea id="qeMsg" maxlength="1000" placeholder="Write your question or enquiry..."></textarea>' +
+      MSG + '<button type="button" class="btn" id="qeSend">SEND ENQUIRY</button>');
+    Q('qeSend').onclick = function () {
+      var name = Q('qeName').value.trim(), mob = mob10(Q('qeMob').value), msg = Q('qeMsg').value.trim();
+      if (name.length < 2) { msgq('Please enter your name.'); return; }
+      if (mob.length !== 10) { msgq('Please enter a valid 10-digit mobile number.'); return; }
+      if (msg.length < 3) { msgq('Please write your enquiry.'); return; }
+      msgq(''); busy('qeSend', true, 'SENDING\u2026');
+      call('enquirySubmit', { name: name, mobile: mob, message: msg }).then(function () {
+        done('Thank you!', 'Your enquiry has been submitted. Our team will contact you soon.');
+      }).catch(function (e) { busy('qeSend', false); msgq(e.message); });
+    };
+  };
+  function msgq(t) { var e = Q('qErr'); if (e) { e.textContent = t || ''; e.classList.toggle('on', !!t); } }
+
+  /* APPLY: becomes a lead in Admin > Leads (Admin can convert it to a member) */
+  var photo = '';
+  Q('qaApp').onclick = function () {
+    photo = '';
+    openQ('<h3>Apply</h3>' +
+      '<label>Profile Photo (optional)</label><div class="qph"><div class="pv" id="qaPv">&#128247;</div><button type="button" id="qaPick">Add Photo</button><input type="file" id="qaFile" accept="image/*" hidden></div>' +
+      '<label for="qaName">Full Name *</label><input id="qaName" type="text" maxlength="60" autocomplete="name" placeholder="Your full name">' +
+      '<label for="qaMob">Mobile Number *</label><input id="qaMob" type="tel" inputmode="numeric" maxlength="14" autocomplete="tel" placeholder="10-digit mobile number">' +
+      '<label for="qaMail">Email</label><input id="qaMail" type="email" maxlength="80" autocomplete="email" placeholder="you@example.com">' +
+      '<label for="qaGen">Gender</label><select id="qaGen"><option value="">Select</option><option>Male</option><option>Female</option><option>Other</option></select>' +
+      '<label for="qaRem">Remark / Details</label><textarea id="qaRem" maxlength="500" placeholder="Goal, preferred timing, anything you want us to know..."></textarea>' +
+      MSG + '<button type="button" class="btn" id="qaSend">SUBMIT APPLICATION</button>');
+    Q('qaPick').onclick = function () { Q('qaFile').click(); };
+    Q('qaFile').onchange = function () { pick(this); };
+    Q('qaSend').onclick = sendApply;
+  };
+  function pick(inp) {
+    var f = inp.files && inp.files[0]; if (!f) return;
+    var r = new FileReader();
+    r.onload = function (e) {
+      var im = new Image();
+      im.onload = function () {
+        var s = Math.min(1, 240 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(im.width * s)); c.height = Math.max(1, Math.round(im.height * s));
+        var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height);
+        var u = c.toDataURL('image/jpeg', 0.72);
+        if (u.length > 44000) u = c.toDataURL('image/jpeg', 0.5);
+        if (u.length > 44000) { msgq('This photo is too large - please choose another one.'); return; }
+        photo = u; msgq(''); var pv = Q('qaPv'); pv.innerHTML = ''; var i = new Image(); i.src = u; i.alt = 'Your photo'; pv.appendChild(i);
+      };
+      im.onerror = function () { msgq('Could not read this photo. Please choose another one.'); };
+      im.src = e.target.result;
+    };
+    r.readAsDataURL(f);
+  }
+  function sendApply() {
+    var name = Q('qaName').value.trim(), mob = mob10(Q('qaMob').value), mail = Q('qaMail').value.trim();
+    if (name.length < 2) { msgq('Please enter your full name.'); return; }
+    if (mob.length !== 10) { msgq('Please enter a valid 10-digit mobile number.'); return; }
+    if (mail && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { msgq('Please enter a valid email address, or leave it empty.'); return; }
+    msgq(''); busy('qaSend', true, 'SUBMITTING\u2026');
+    call('applySubmit', { name: name, mobile: mob, email: mail, gender: Q('qaGen').value, remark: Q('qaRem').value.trim(), photo: photo }).then(function (d) {
+      if (d && d.repeat) done('We have your request', 'Our team already has your details and will contact you soon.');
+      else done('Application submitted!', 'Thank you for applying. Our team will contact you soon.');
+    }).catch(function (e) { busy('qaSend', false); msgq(e.message); });
+  }
+})();
+</script>
 </body>
 </html>
