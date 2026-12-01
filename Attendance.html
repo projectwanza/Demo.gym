@@ -374,11 +374,10 @@ document.addEventListener('visibilitychange', function () { if (document.hidden)
 window.addEventListener('pagehide', stopCam);
 </script>
 <script>
-/* ===== STAR RATING + FEEDBACK + GOOGLE REVIEW SUGGESTIONS (added - nothing existing is changed) =====
-   Paste this whole block at the very end of Attendance.html, just above the closing body tag.
-   It builds its own HTML + CSS, so no other part of the page has to be edited.
-   The rating box appears directly under the "Welcome to ... Gym" heading, after the member's ID is verified
-   (success / already-present screen), because the Member ID + Name must be saved with the feedback. */
+/* ===== STAR RATING + FEEDBACK + GOOGLE REVIEW SUGGESTIONS - OPEN TO EVERYONE =====
+   Visible on every screen, directly under the "Welcome to ... Gym" heading. No attendance and no Member ID needed.
+   If the person has verified a Member ID, the feedback is saved with that Member ID + Name; otherwise as a Guest
+   (optional name / mobile). */
 (function () {
   var Q = function (id) { return document.getElementById(id); };
   var LBL = ['Tap a star to rate', 'Poor \uD83D\uDE1E', 'Fair \uD83D\uDE10', 'Good \uD83D\uDE42', 'Very Good \uD83D\uDE0A', 'Excellent \uD83E\uDD29'];
@@ -422,20 +421,26 @@ window.addEventListener('pagehide', stopCam);
     '.rv-copied.bad{background:#fef2f2;color:#b91c1c}' +
     '.rv-open{display:block;margin-top:12px;text-align:center;font-weight:800;font-size:14px;color:var(--acc);text-decoration:none;padding:10px}' +
     '.rv-none{color:var(--mut);font-size:13px;text-align:center;padding:10px 0}' +
-    '@media(max-width:380px){.rv-star svg{width:40px;height:40px}.rv-stars{gap:2px}}';
+    '.rv-note{margin:2px 0 0;font-size:12px;font-weight:600;color:var(--mut)}' +
+    '.rv-two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}' +
+    '.rv input{width:100%;height:46px;border:2px solid var(--line);border-radius:12px;padding:0 12px;font:600 15px Inter,sans-serif;letter-spacing:0;text-transform:none;color:var(--ink);background:#f9fafb;outline:none;transition:.2s}' +
+    '.rv input:focus{border-color:var(--acc);background:#fff;box-shadow:0 0 0 4px rgba(249,115,22,.15)}' +
+    '@media(max-width:380px){.rv-star svg{width:40px;height:40px}.rv-stars{gap:2px}.rv-two{grid-template-columns:1fr}}';
   document.head.appendChild(css);
 
   /* ---------- HTML (placed directly under the heading / hero) ---------- */
   var box = document.createElement('section');
   box.className = 'rv'; box.id = 'rvBox'; box.hidden = true;
   box.innerHTML =
-    '<h3 class="rv-q" id="rvQ">How was your experience at FitZone Gym?</h3>' +
+    '<h3 class="rv-q" id="rvQ">How was your experience at our gym?</h3>' +
+    '<p class="rv-note" id="rvNote">Open to everyone \u2B50 No Member ID needed</p>' +
     '<div class="rv-stars" id="rvStars" role="radiogroup" aria-label="Rate your experience">' +
     [1, 2, 3, 4, 5].map(function (i) { return '<button type="button" class="rv-star" data-v="' + i + '" role="radio" aria-label="' + i + ' star' + (i > 1 ? 's' : '') + '">' + STAR + '</button>'; }).join('') +
     '</div>' +
     '<p class="rv-lbl" id="rvLbl">' + LBL[0] + '</p>' +
     '<div class="rv-fb" id="rvFb" hidden>' +
       '<div class="rv-h">Feedback / Complaint</div>' +
+      '<div id="rvGuest"><div class="rv-two"><input id="rvName" type="text" maxlength="60" placeholder="Your name (optional)" autocomplete="name"><input id="rvMob" type="tel" inputmode="numeric" maxlength="14" placeholder="Mobile (optional)" autocomplete="tel"></div></div>' +
       '<textarea id="rvTxt" rows="4" maxlength="1000" placeholder="Share your experience or suggestions..."></textarea>' +
       '<div class="rv-msg" id="rvErr"></div>' +
       '<button type="button" class="btn" id="rvSend">SUBMIT FEEDBACK</button>' +
@@ -479,7 +484,7 @@ window.addEventListener('pagehide', stopCam);
   function keep(ms) { clearTimeout(resetT); resetT = setTimeout(reset, ms); }   /* uses the page's own auto-reset */
   function gymName() {
     var b = document.querySelector('#gymH b'), n = b ? b.textContent.trim() : '';
-    Q('rvQ').textContent = 'How was your experience at ' + (n && n !== 'our Gym' ? n : 'FitZone Gym') + '?';
+    Q('rvQ').textContent = 'How was your experience at ' + (n && n !== 'our Gym' ? n : 'our gym') + '?';
   }
 
   /* ---------- stars ---------- */
@@ -495,8 +500,15 @@ window.addEventListener('pagehide', stopCam);
   });
   Q('rvStars').onmouseleave = function () { paint(0); };
 
+  /* who is rating? verified member -> Member ID; everyone else -> guest (optional name / mobile) */
+  function who(full) {
+    if (window.M) return { memberId: M.id };
+    if (!full) return {};
+    var mob = Q('rvMob').value.replace(/\D/g, ''); if (mob.length > 10) mob = mob.slice(-10);
+    return { name: Q('rvName').value.trim(), mobile: mob, mobBad: !!mob && mob.length !== 10 };
+  }
   function setRating(v, btn) {
-    if (RV.sent || !window.M) return;
+    if (RV.sent) return;
     keep(180000);                               /* member is busy - give 3 minutes before the page's auto-reset */
     RV.rating = v; paint(0); err('');
     if (btn) { btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop'); }
@@ -509,12 +521,15 @@ window.addEventListener('pagehide', stopCam);
 
   /* ---------- feedback ---------- */
   function submit(auto) {
-    if (RV.sent || RV.sending || !M || RV.rating < 1) return;
+    if (RV.sent || RV.sending || RV.rating < 1) return;
     var t = Q('rvTxt').value.trim();
     if (!auto && RV.rating <= 3 && t.length < 3) { err('Please tell us what went wrong so we can improve.'); return; }
+    var g = who(true);
+    if (g.mobBad) { if (!auto) { err('Please enter a valid 10-digit mobile number, or leave it empty.'); return; } g.mobile = ''; }
+    delete g.mobBad;
     RV.sending = true; err('');
     if (!auto) busy('rvSend', true, 'SENDING\u2026');
-    call('feedbackSubmit', { memberId: M.id, rating: RV.rating, text: t }).then(function () {
+    call('feedbackSubmit', Object.assign({ rating: RV.rating, text: t }, g)).then(function () {
       RV.sending = false; RV.sent = true;
       Q('rvFb').hidden = true; Q('rvOk').hidden = false; Q('rvStars').classList.add('lock');
       keep(RV.rating >= 4 ? 120000 : 8000);
@@ -537,7 +552,7 @@ window.addEventListener('pagehide', stopCam);
   }
   function loadSugg() {
     var L = Q('rvList'); L.innerHTML = '<div class="rv-skel"></div><div class="rv-skel"></div><div class="rv-skel"></div>';
-    call('reviewFetch', { memberId: M.id, rating: RV.rating }).then(function (d) {
+    call('reviewFetch', Object.assign({ rating: RV.rating }, who(false))).then(function (d) {
       RV.sugg = d.items || []; RV.url = d.url || '';
       var o = Q('rvOpen'); if (validUrl(RV.url)) { o.href = RV.url; o.hidden = false; } else o.hidden = true;
       drawSugg();
@@ -561,7 +576,7 @@ window.addEventListener('pagehide', stopCam);
           if (!ok) { flash('Could not copy. Please select the text and copy it manually.', true); return; }
           b.textContent = 'COPIED \u2713'; b.disabled = true; row.classList.add('done');
           flash('Copied Successfully'); openReview(); keep(120000);
-          call('reviewCopied', { memberId: M.id, id: s.id }).catch(function () {});     /* marked USED on the server only now */
+          call('reviewCopied', Object.assign({ id: s.id }, who(false))).catch(function () {});     /* marked USED on the server only now */
           autoSave();
         });
       };
@@ -582,20 +597,20 @@ window.addEventListener('pagehide', stopCam);
     RV = { rating: 0, sent: false, sending: false, sugg: null, url: '', mid: RV.mid };
     paint(0); Q('rvStars').classList.remove('lock'); Q('rvLbl').textContent = LBL[0];
     Q('rvFb').hidden = true; Q('rvOk').hidden = true; Q('rvG').hidden = true; Q('rvCopied').hidden = true; Q('rvOpen').hidden = true;
-    Q('rvTxt').value = ''; Q('rvOwn').value = ''; Q('rvList').innerHTML = ''; err(''); busy('rvSend', false);
+    Q('rvTxt').value = ''; Q('rvOwn').value = ''; Q('rvName').value = ''; Q('rvMob').value = ''; Q('rvList').innerHTML = ''; err(''); busy('rvSend', false);
   }
+  function syncGuest() { var g = !window.M; Q('rvGuest').hidden = !g; Q('rvNote').hidden = !g; }
   function vis(id) {
-    if (id === 's3' || id === 's4') {
-      if (window.M && M.id !== RV.mid) { resetBox(); RV.mid = M.id; }
-      box.hidden = false; gymName();
-      if (id === 's3') setTimeout(function () { if (!RV.rating && !RV.sent) keep(45000); }, 0);   /* give the member time to rate */
-    } else {
-      box.hidden = true;
-      if (id === 's1') { resetBox(); RV.mid = ''; }
-    }
+    if (id === 's1') { resetBox(); RV.mid = ''; }                                              /* fresh start for the next person */
+    else if (window.M && M.id !== RV.mid) { if (!RV.sent) resetBox(); RV.mid = M.id; }        /* Member ID just verified */
+    box.hidden = false; gymName(); syncGuest();
+    if (id === 's3') setTimeout(function () { if (!RV.rating && !RV.sent) keep(45000); }, 0);
   }
   var _show = show;
   show = function (id) { _show(id); try { vis(id); } catch (e) {} };
+  /* visible for EVERYONE from the very first screen - no attendance and no Member ID needed */
+  box.hidden = false; gymName(); syncGuest();
+  try { new MutationObserver(gymName).observe(Q('gymH'), { childList: true, subtree: true, characterData: true }); } catch (e) {}
 })();
 </script>
 </body>
