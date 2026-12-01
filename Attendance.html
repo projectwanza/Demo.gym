@@ -373,5 +373,230 @@ $('retryCam').onclick = startCam; $('back1').onclick = reset; $('done').onclick 
 document.addEventListener('visibilitychange', function () { if (document.hidden) stopCam(); else if (document.body.getAttribute('data-s') === 's2' && M && M.canMark && !$('live').hidden && !stream) startCam(); });
 window.addEventListener('pagehide', stopCam);
 </script>
+<script>
+/* ===== STAR RATING + FEEDBACK + GOOGLE REVIEW SUGGESTIONS (added - nothing existing is changed) =====
+   Paste this whole block at the very end of Attendance.html, just above the closing body tag.
+   It builds its own HTML + CSS, so no other part of the page has to be edited.
+   The rating box appears directly under the "Welcome to ... Gym" heading, after the member's ID is verified
+   (success / already-present screen), because the Member ID + Name must be saved with the feedback. */
+(function () {
+  var Q = function (id) { return document.getElementById(id); };
+  var LBL = ['Tap a star to rate', 'Poor \uD83D\uDE1E', 'Fair \uD83D\uDE10', 'Good \uD83D\uDE42', 'Very Good \uD83D\uDE0A', 'Excellent \uD83E\uDD29'];
+  var RV = { rating: 0, sent: false, sending: false, sugg: null, url: '', mid: '' };
+  var STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>';
+
+  /* ---------- CSS ---------- */
+  var css = document.createElement('style');
+  css.textContent =
+    '.rv{margin:0 14px 14px;background:#fff;border-radius:22px;padding:18px 16px 16px;text-align:center;box-shadow:0 10px 30px rgba(0,0,0,.25);animation:up .3s ease}' +
+    '.rv-q{font-size:17px;line-height:1.3;font-weight:800;margin:0 0 10px;color:var(--ink)}' +
+    '.rv-stars{display:flex;justify-content:center;gap:6px}' +
+    '.rv-star{border:0;background:none;padding:2px;cursor:pointer;line-height:0;transition:transform .15s}' +
+    '.rv-star svg{width:46px;height:46px;fill:#e5e7eb;stroke:#d1d5db;stroke-width:.6;stroke-linejoin:round;transition:fill .15s,stroke .15s,filter .15s}' +
+    '.rv-star.on svg,.rv-star.hv svg{fill:#fbbf24;stroke:#f59e0b;filter:drop-shadow(0 3px 6px rgba(249,115,22,.35))}' +
+    '.rv-star:hover{transform:scale(1.15)}.rv-star:active{transform:scale(.92)}' +
+    '.rv-star.pop svg{animation:rvpop .4s ease}' +
+    '@keyframes rvpop{0%{transform:scale(1) rotate(0)}40%{transform:scale(1.45) rotate(-12deg)}70%{transform:scale(.9) rotate(6deg)}100%{transform:scale(1) rotate(0)}}' +
+    '.rv-stars.lock .rv-star{pointer-events:none}' +
+    '.rv-lbl{margin:8px 0 0;font-size:14px;font-weight:700;color:var(--mut);min-height:20px}' +
+    '.rv-fb,.rv-g{text-align:left;margin-top:14px;animation:up .3s ease}' +
+    '.rv-h{font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);margin:0 0 8px}' +
+    '.rv textarea{width:100%;border:2px solid var(--line);border-radius:14px;padding:12px 14px;font:500 15px/1.45 Inter,sans-serif;color:var(--ink);background:#f9fafb;resize:vertical;outline:none;min-height:96px;transition:.2s}' +
+    '.rv textarea:focus{border-color:var(--acc);background:#fff;box-shadow:0 0 0 4px rgba(249,115,22,.15)}' +
+    '.rv-msg{display:none;margin:10px 0 0;padding:10px 12px;border-radius:12px;font-size:13px;font-weight:600;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}' +
+    '.rv-msg.on{display:block}' +
+    '.rv-ok{margin-top:14px;background:#dcfce7;color:#166534;border-radius:14px;padding:14px;font-weight:700;font-size:15px;animation:up .3s ease}' +
+    '.rv-g{border-top:1px dashed var(--line);padding-top:14px}' +
+    '.rv-g h4{margin:0 0 4px;font-size:17px;font-weight:800;text-align:center}' +
+    '.rv-sub{margin:0 0 14px;color:var(--mut);font-size:13px;text-align:center;line-height:1.45}' +
+    '.rv-card{background:#fffbeb;border:1px solid #fde68a;border-radius:16px;padding:12px}' +
+    '.rv-copy{border:0;background:var(--acc);color:#fff;font:800 13px Inter,sans-serif;letter-spacing:.3px;padding:10px 16px;border-radius:10px;cursor:pointer;flex:none;transition:transform .1s}' +
+    '.rv-copy:active{transform:scale(.95)}.rv-copy[disabled]{background:#16a34a;pointer-events:none}' +
+    '.rv-card .rv-copy{width:100%;margin-top:10px;padding:13px}' +
+    '.rv-sg{display:flex;gap:10px;align-items:center;background:#fff7ed;border:1px solid #fed7aa;border-radius:14px;padding:12px;margin-top:8px}' +
+    '.rv-sg p{flex:1;margin:0;font-size:14px;line-height:1.45;font-weight:500}' +
+    '.rv-sg.done{opacity:.6}' +
+    '.rv-skel{height:62px;border-radius:14px;margin-top:8px;background:linear-gradient(90deg,#f3f4f6,#e5e7eb,#f3f4f6);background-size:200% 100%;animation:rvsh 1.2s linear infinite}' +
+    '@keyframes rvsh{to{background-position:-200% 0}}' +
+    '.rv-copied{margin-top:12px;background:#dcfce7;color:#166534;font-weight:800;font-size:14px;padding:11px;border-radius:12px;text-align:center;animation:up .25s ease}' +
+    '.rv-copied.bad{background:#fef2f2;color:#b91c1c}' +
+    '.rv-open{display:block;margin-top:12px;text-align:center;font-weight:800;font-size:14px;color:var(--acc);text-decoration:none;padding:10px}' +
+    '.rv-none{color:var(--mut);font-size:13px;text-align:center;padding:10px 0}' +
+    '@media(max-width:380px){.rv-star svg{width:40px;height:40px}.rv-stars{gap:2px}}';
+  document.head.appendChild(css);
+
+  /* ---------- HTML (placed directly under the heading / hero) ---------- */
+  var box = document.createElement('section');
+  box.className = 'rv'; box.id = 'rvBox'; box.hidden = true;
+  box.innerHTML =
+    '<h3 class="rv-q" id="rvQ">How was your experience at FitZone Gym?</h3>' +
+    '<div class="rv-stars" id="rvStars" role="radiogroup" aria-label="Rate your experience">' +
+    [1, 2, 3, 4, 5].map(function (i) { return '<button type="button" class="rv-star" data-v="' + i + '" role="radio" aria-label="' + i + ' star' + (i > 1 ? 's' : '') + '">' + STAR + '</button>'; }).join('') +
+    '</div>' +
+    '<p class="rv-lbl" id="rvLbl">' + LBL[0] + '</p>' +
+    '<div class="rv-fb" id="rvFb" hidden>' +
+      '<div class="rv-h">Feedback / Complaint</div>' +
+      '<textarea id="rvTxt" rows="4" maxlength="1000" placeholder="Share your experience or suggestions..."></textarea>' +
+      '<div class="rv-msg" id="rvErr"></div>' +
+      '<button type="button" class="btn" id="rvSend">SUBMIT FEEDBACK</button>' +
+    '</div>' +
+    '<div class="rv-ok" id="rvOk" hidden>\u2705 Thank you! Your feedback has been submitted.</div>' +
+    '<div class="rv-g" id="rvG" hidden>' +
+      '<h4>Thank you for sharing your experience!</h4>' +
+      '<p class="rv-sub">Your words help others find us. Write your own genuine review, or tap Copy on an idea below, paste it on Google and make it yours.</p>' +
+      '<div class="rv-card"><div class="rv-h">\u270D\uFE0F Write a Review</div>' +
+        '<textarea id="rvOwn" rows="4" maxlength="1000" placeholder="Write your own genuine review here..."></textarea>' +
+        '<button type="button" class="rv-copy" id="rvOwnCp">COPY</button></div>' +
+      '<div class="rv-h" style="margin-top:16px">\uD83D\uDCA1 Need ideas? Pick a suggestion</div>' +
+      '<div id="rvList"></div>' +
+      '<div class="rv-copied" id="rvCopied" hidden></div>' +
+      '<a class="rv-open" id="rvOpen" target="_blank" rel="noopener noreferrer" hidden>Open Google Review \u2197</a>' +
+    '</div>';
+  var hero = document.querySelector('.hero');
+  hero.parentNode.insertBefore(box, hero.nextSibling);
+
+  /* ---------- helpers ---------- */
+  function legacyCopy(t) {
+    try {
+      var a = document.createElement('textarea'); a.value = t; a.setAttribute('readonly', '');
+      a.style.cssText = 'position:fixed;top:0;left:0;opacity:0;font-size:16px'; document.body.appendChild(a);
+      a.focus(); a.select(); a.setSelectionRange(0, t.length);
+      var ok = document.execCommand('copy'); document.body.removeChild(a); return !!ok;
+    } catch (e) { return false; }
+  }
+  function doCopy(t) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(t).then(function () { return true; }, function () { return legacyCopy(t); });
+    }
+    return Promise.resolve(legacyCopy(t));
+  }
+  var flashT = null;
+  function flash(t, bad) {
+    var e = Q('rvCopied'); e.textContent = (bad ? '' : '\u2713 ') + t; e.className = 'rv-copied' + (bad ? ' bad' : ''); e.hidden = false;
+    clearTimeout(flashT); flashT = setTimeout(function () { e.hidden = true; }, 3500);
+  }
+  function err(t) { var e = Q('rvErr'); e.textContent = t || ''; e.classList.toggle('on', !!t); }
+  function keep(ms) { clearTimeout(resetT); resetT = setTimeout(reset, ms); }   /* uses the page's own auto-reset */
+  function gymName() {
+    var b = document.querySelector('#gymH b'), n = b ? b.textContent.trim() : '';
+    Q('rvQ').textContent = 'How was your experience at ' + (n && n !== 'our Gym' ? n : 'FitZone Gym') + '?';
+  }
+
+  /* ---------- stars ---------- */
+  var stars = Array.prototype.slice.call(box.querySelectorAll('.rv-star'));
+  function paint(hover) {
+    var n = hover || RV.rating;
+    stars.forEach(function (b, i) { b.classList.toggle('on', !hover && i < RV.rating); b.classList.toggle('hv', !!hover && i < n); });
+    stars.forEach(function (b) { b.setAttribute('aria-checked', String(+b.dataset.v === RV.rating)); });
+  }
+  stars.forEach(function (b) {
+    b.onclick = function () { setRating(+b.dataset.v, b); };
+    b.onmouseenter = function () { if (!RV.sent) paint(+b.dataset.v); };
+  });
+  Q('rvStars').onmouseleave = function () { paint(0); };
+
+  function setRating(v, btn) {
+    if (RV.sent || !window.M) return;
+    keep(180000);                               /* member is busy - give 3 minutes before the page's auto-reset */
+    RV.rating = v; paint(0); err('');
+    if (btn) { btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop'); }
+    Q('rvLbl').textContent = LBL[v];
+    Q('rvFb').hidden = false;
+    var good = v >= 4;
+    Q('rvG').hidden = !good;
+    if (good && !RV.sugg) loadSugg();
+  }
+
+  /* ---------- feedback ---------- */
+  function submit(auto) {
+    if (RV.sent || RV.sending || !M || RV.rating < 1) return;
+    var t = Q('rvTxt').value.trim();
+    if (!auto && RV.rating <= 3 && t.length < 3) { err('Please tell us what went wrong so we can improve.'); return; }
+    RV.sending = true; err('');
+    if (!auto) busy('rvSend', true, 'SENDING\u2026');
+    call('feedbackSubmit', { memberId: M.id, rating: RV.rating, text: t }).then(function () {
+      RV.sending = false; RV.sent = true;
+      Q('rvFb').hidden = true; Q('rvOk').hidden = false; Q('rvStars').classList.add('lock');
+      keep(RV.rating >= 4 ? 120000 : 8000);
+    }).catch(function (e) {
+      RV.sending = false;
+      if (!auto) { busy('rvSend', false); err(e.message); }
+    });
+  }
+  Q('rvSend').onclick = function () { submit(false); };
+  box.addEventListener('input', function () { if (!RV.sent) keep(180000); });
+  /* 4-5 star members who copy a review without pressing Submit still get their rating saved */
+  function autoSave() { if (!RV.sent && !RV.sending && RV.rating >= 4) submit(true); }
+
+  /* ---------- Google review section ---------- */
+  function validUrl(u) { return /^https:\/\//i.test(u || ''); }
+  function openReview() {
+    if (!validUrl(RV.url)) { flash('Copied! The review link is not set yet - please ask the front desk.', true); return; }
+    var w = null; try { w = window.open(RV.url, '_blank'); } catch (e) {}
+    if (w) { try { w.opener = null; } catch (e) {} }
+  }
+  function loadSugg() {
+    var L = Q('rvList'); L.innerHTML = '<div class="rv-skel"></div><div class="rv-skel"></div><div class="rv-skel"></div>';
+    call('reviewFetch', { memberId: M.id, rating: RV.rating }).then(function (d) {
+      RV.sugg = d.items || []; RV.url = d.url || '';
+      var o = Q('rvOpen'); if (validUrl(RV.url)) { o.href = RV.url; o.hidden = false; } else o.hidden = true;
+      drawSugg();
+    }).catch(function (e) {
+      RV.sugg = null; L.innerHTML = '';
+      var p = document.createElement('div'); p.className = 'rv-none'; p.textContent = e.message || 'Could not load suggestions.';
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'rv-copy'; b.style.marginTop = '8px'; b.textContent = 'TRY AGAIN'; b.onclick = loadSugg;
+      L.appendChild(p); L.appendChild(b);
+    });
+  }
+  function drawSugg() {
+    var L = Q('rvList'); L.innerHTML = '';
+    if (!RV.sugg.length) { var n = document.createElement('div'); n.className = 'rv-none'; n.textContent = 'No ideas are available right now - please write your own review above.'; L.appendChild(n); return; }
+    RV.sugg.forEach(function (s) {
+      var row = document.createElement('div'); row.className = 'rv-sg';
+      var p = document.createElement('p'); p.textContent = s.text;
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'rv-copy'; b.textContent = 'COPY';
+      b.onclick = function () {
+        if (b.disabled) return;
+        doCopy(s.text).then(function (ok) {
+          if (!ok) { flash('Could not copy. Please select the text and copy it manually.', true); return; }
+          b.textContent = 'COPIED \u2713'; b.disabled = true; row.classList.add('done');
+          flash('Copied Successfully'); openReview(); keep(120000);
+          call('reviewCopied', { memberId: M.id, id: s.id }).catch(function () {});     /* marked USED on the server only now */
+          autoSave();
+        });
+      };
+      row.appendChild(p); row.appendChild(b); L.appendChild(row);
+    });
+  }
+  Q('rvOwnCp').onclick = function () {
+    var t = Q('rvOwn').value.trim();
+    if (!t) { flash('Please write your review first.', true); return; }
+    doCopy(t).then(function (ok) {
+      if (!ok) { flash('Could not copy. Please select the text and copy it manually.', true); return; }
+      flash('Copied Successfully'); openReview(); keep(120000); autoSave();
+    });
+  };
+
+  /* ---------- show / hide with the page's own screens (existing show() is wrapped, not edited) ---------- */
+  function resetBox() {
+    RV = { rating: 0, sent: false, sending: false, sugg: null, url: '', mid: RV.mid };
+    paint(0); Q('rvStars').classList.remove('lock'); Q('rvLbl').textContent = LBL[0];
+    Q('rvFb').hidden = true; Q('rvOk').hidden = true; Q('rvG').hidden = true; Q('rvCopied').hidden = true; Q('rvOpen').hidden = true;
+    Q('rvTxt').value = ''; Q('rvOwn').value = ''; Q('rvList').innerHTML = ''; err(''); busy('rvSend', false);
+  }
+  function vis(id) {
+    if (id === 's3' || id === 's4') {
+      if (window.M && M.id !== RV.mid) { resetBox(); RV.mid = M.id; }
+      box.hidden = false; gymName();
+      if (id === 's3') setTimeout(function () { if (!RV.rating && !RV.sent) keep(45000); }, 0);   /* give the member time to rate */
+    } else {
+      box.hidden = true;
+      if (id === 's1') { resetBox(); RV.mid = ''; }
+    }
+  }
+  var _show = show;
+  show = function (id) { _show(id); try { vis(id); } catch (e) {} };
+})();
+</script>
 </body>
 </html>
