@@ -405,7 +405,9 @@ window.addEventListener('pagehide', stopCam);
     '.rv-msg{display:none;margin:10px 0 0;padding:10px 12px;border-radius:12px;font-size:13px;font-weight:600;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca}' +
     '.rv-msg.on{display:block}' +
     '.rv-ok{margin-top:14px;background:#dcfce7;color:#166534;border-radius:14px;padding:14px;font-weight:700;font-size:15px;animation:up .3s ease}' +
-    '.rv-g{border-top:1px dashed var(--line);padding-top:14px}' +
+    '.rv-g{margin-top:10px}' +
+    '.rv-fb .rv-h,.rv-card .rv-h{margin:0 0 6px}' +
+    '.rv-card textarea{min-height:80px}' +
     '.rv-g h4{margin:0 0 4px;font-size:17px;font-weight:800;text-align:center}' +
     '.rv-sub{margin:0 0 14px;color:var(--mut);font-size:13px;text-align:center;line-height:1.45}' +
     '.rv-card{background:#fffbeb;border:1px solid #fde68a;border-radius:16px;padding:12px}' +
@@ -433,7 +435,6 @@ window.addEventListener('pagehide', stopCam);
   box.className = 'rv'; box.id = 'rvBox'; box.hidden = true;
   box.innerHTML =
     '<h3 class="rv-q" id="rvQ">How was your experience at our gym?</h3>' +
-    '<p class="rv-note" id="rvNote">Open to everyone \u2B50 No Member ID needed</p>' +
     '<div class="rv-stars" id="rvStars" role="radiogroup" aria-label="Rate your experience">' +
     [1, 2, 3, 4, 5].map(function (i) { return '<button type="button" class="rv-star" data-v="' + i + '" role="radio" aria-label="' + i + ' star' + (i > 1 ? 's' : '') + '">' + STAR + '</button>'; }).join('') +
     '</div>' +
@@ -447,8 +448,6 @@ window.addEventListener('pagehide', stopCam);
     '</div>' +
     '<div class="rv-ok" id="rvOk" hidden>\u2705 Thank you! Your feedback has been submitted.</div>' +
     '<div class="rv-g" id="rvG" hidden>' +
-      '<h4>Thank you for sharing your experience!</h4>' +
-      '<p class="rv-sub">Your words help others find us. Write your own genuine review, or tap Copy on an idea below, paste it on Google and make it yours.</p>' +
       '<div class="rv-card"><div class="rv-h">\u270D\uFE0F Write a Review</div>' +
         '<textarea id="rvOwn" rows="4" maxlength="1000" placeholder="Write your own genuine review here..."></textarea>' +
         '<button type="button" class="rv-copy" id="rvOwnCp">COPY</button></div>' +
@@ -513,8 +512,8 @@ window.addEventListener('pagehide', stopCam);
     RV.rating = v; paint(0); err('');
     if (btn) { btn.classList.remove('pop'); void btn.offsetWidth; btn.classList.add('pop'); }
     Q('rvLbl').textContent = LBL[v];
-    Q('rvFb').hidden = false;
     var good = v >= 4;
+    Q('rvFb').hidden = good;
     Q('rvG').hidden = !good;
     if (good && !RV.sugg) loadSugg();
   }
@@ -599,7 +598,6 @@ window.addEventListener('pagehide', stopCam);
     Q('rvFb').hidden = true; Q('rvOk').hidden = true; Q('rvG').hidden = true; Q('rvCopied').hidden = true; Q('rvOpen').hidden = true;
     Q('rvTxt').value = ''; Q('rvOwn').value = ''; Q('rvName').value = ''; Q('rvMob').value = ''; Q('rvList').innerHTML = ''; err(''); busy('rvSend', false);
   }
-  function syncGuest() { var g = !window.M; Q('rvGuest').hidden = !g; Q('rvNote').hidden = !g; }
   function vis(id) {
     if (id === 's1') { resetBox(); RV.mid = ''; }                                              /* fresh start for the next person */
     else if (window.M && M.id !== RV.mid) { if (!RV.sent) resetBox(); RV.mid = M.id; }        /* Member ID just verified */
