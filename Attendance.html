@@ -598,8 +598,9 @@ window.addEventListener('pagehide', stopCam);
     Q('rvFb').hidden = true; Q('rvOk').hidden = true; Q('rvG').hidden = true; Q('rvCopied').hidden = true; Q('rvOpen').hidden = true;
     Q('rvTxt').value = ''; Q('rvOwn').value = ''; Q('rvName').value = ''; Q('rvMob').value = ''; Q('rvList').innerHTML = ''; err(''); busy('rvSend', false);
   }
+  function syncGuest() { var g = !window.M; Q('rvGuest').hidden = !g; }
   function vis(id) {
-    if (id === 's1') { resetBox(); RV.mid = ''; }                                              /* fresh start for the next person */
+    if (id === 's1') { resetBox(); RV.mid = ''; }                                            /* fresh start for the next person */
     else if (window.M && M.id !== RV.mid) { if (!RV.sent) resetBox(); RV.mid = M.id; }        /* Member ID just verified */
     box.hidden = false; gymName(); syncGuest();
     if (id === 's3') setTimeout(function () { if (!RV.rating && !RV.sent) keep(45000); }, 0);
@@ -643,6 +644,7 @@ window.addEventListener('pagehide', stopCam);
     '.soc svg{width:23px;height:23px;display:block}' +
     'body:not([data-s="s1"]) .soc{display:none}' +
     '.qa{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}' +
+    '.rv>.qa:last-child{margin-top:16px}' +
     '.qa button{border:0;border-radius:14px;padding:11px 4px 10px;font:800 12px Inter,sans-serif;letter-spacing:.4px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;background:#ffedd5;color:#c2410c;transition:transform .1s}' +
     '.qa button svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}' +
     '.qa button.pri{background:var(--acc);color:#fff}.qa button:active{transform:scale(.96)}' +
@@ -695,6 +697,19 @@ window.addEventListener('pagehide', stopCam);
     '<button type="button" id="qaApp">' + QI.app + 'APPLY</button>' +
     '<button type="button" id="qaAtt" class="pri">' + QI.att + 'ATTENDANCE</button>';
   Q('rvLbl').insertAdjacentElement('afterend', qa);
+
+  /* once a star is selected, the 3 buttons move to the BOTTOM of the rating box (below the review / feedback part);
+     with no rating they stay directly under "Tap a star to rate" */
+  (function () {
+    var rb = Q('rvBox');
+    function rated() { return !Q('rvFb').hidden || !Q('rvG').hidden || !Q('rvOk').hidden; }
+    function place() {
+      if (rated()) { if (rb.lastElementChild !== qa) rb.appendChild(qa); }
+      else if (qa.previousElementSibling !== Q('rvLbl')) Q('rvLbl').insertAdjacentElement('afterend', qa);
+    }
+    new MutationObserver(place).observe(rb, { attributes: true, attributeFilter: ['hidden'], subtree: true });
+    place();
+  })();
 
   /* ATTENDANCE: smooth scroll to the existing Member ID section (attendance itself is untouched) */
   Q('qaAtt').onclick = function () {
