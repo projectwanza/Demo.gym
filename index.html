@@ -1580,5 +1580,288 @@ wrap(window,'receipt',async function(id){
 });
 })();
 </script>
+<script>
+/* ===== MEMBERSHIP BILLS + PAYMENT ALLOCATION UI  v2 (added - nothing existing is changed or removed) =====
+   v2 = faster profile (no flicker) + Action menu on every membership bill. This REPLACES the v1 block. */
+(function(){
+function wrap(o,name,after){
+  var f=o[name];if(typeof f!=='function')return;
+  o[name]=async function(){var r=await f.apply(this,arguments);try{after.apply(this,arguments);}catch(e){}return r;};
+}
+var st=document.createElement('style');
+st.textContent='.mbDots{border:1px solid #e5e7eb;background:#fff;border-radius:8px;width:30px;height:30px;font-size:19px;line-height:1;cursor:pointer;color:#374151;padding:0}.mbDots:hover{background:#f3f4f6;border-color:#d1d5db}'
+ +'.mbMenu{position:fixed;z-index:100000;width:220px;background:#fff;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px}'
+ +'.mbMenu button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:9px 10px;font:inherit;font-size:14px;color:#111827;cursor:pointer}'
+ +'.mbMenu button:hover{background:#fff7ed}.mbMenu button span{width:20px;text-align:center}.mbMenu hr{border:0;border-top:1px solid #f0f0f0;margin:4px 0}';
+document.head.appendChild(st);
+
+var MB={id:'',data:null,mode:'auto'},BL={},INF={},PRE='';
+var r2=function(v){return Math.round(n(v)*100)/100;};
+function openBills(){return MB.data?MB.data.bills.filter(function(b){return r2(b.Pending)>0.004;}):[];}
+function totalOut(){return r2(openBills().reduce(function(s,b){return s+n(b.Pending);},0));}
+function autoPlan(amt){var left=r2(amt),m={};openBills().forEach(function(b){var v=Math.max(0,Math.min(left,n(b.Pending)));m[b.MembershipBillID]=v;left=r2(left-v);});return m;}
+
+/* ---------- bills cache : shown instantly, refreshed in the background ---------- */
+function loadBills(id){
+  if(INF[id])return INF[id];
+  var p=call('getBills',{memberId:id},{quiet:1}).then(function(d){BL[id]=d;delete INF[id];try{paint(id);}catch(e){}return d;},function(e){delete INF[id];throw e;});
+  INF[id]=p;return p;
+}
+var _c2=window.call;
+window.call=async function(a,p,o){var r=await _c2(a,p,o);if(/^(addPayment|renew|saveMember|editPayment|editBill|deleteMember)$/.test(a))BL={};return r;};
+
+/* ---------- Record Payment / Add Payment / Collect : outstanding bills + allocation choice ---------- */
+async function billUI(){
+  var info=document.getElementById('pinfo');if(!info)return;
+  var box=document.getElementById('mbBox');
+  if(!box){
+    MB={id:'',data:null,mode:'auto'};
+    box=document.createElement('div');box.id='mbBox';box.className='full';info.parentNode.insertBefore(box,info.nextSibling);
+    var a=document.getElementById('f_amt');if(a)a.addEventListener('input',onAmt);
+    box.addEventListener('input',function(e){
+      if(!e.target.classList.contains('mbAmt'))return;
+      var mx=n(e.target.getAttribute('data-max'));if(n(e.target.value)>mx)e.target.value=mx;if(n(e.target.value)<0)e.target.value=0;
+      updManual();
+    });
+    box.addEventListener('click',function(e){
+      var id=e.target.getAttribute&&e.target.getAttribute('data-fill');if(!id)return;
+      var inp=box.querySelector('.mbAmt[data-id="'+id+'"]'),amt=n(document.getElementById('f_amt').value),others=0;
+      [].slice.call(box.querySelectorAll('.mbAmt')).forEach(function(i){if(i!==inp)others+=n(i.value);});
+      inp.value=Math.max(0,Math.min(n(inp.getAttribute('data-max')),r2(amt-others)));updManual();
+    });
+    box.addEventListener('change',function(e){
+      if(e.target.name!=='mbMode')return;
+      MB.mode=e.target.value;cells();onAmt();
+    });
+  }
+  var id=pid();
+  if(!mem(id).MemberID){MB.id='';MB.data=null;box.innerHTML='';return;}
+  if(MB.id===id&&MB.data)return;
+  var d=BL[id];
+  if(!d){
+    box.innerHTML='<div class="mut">Loading membership bills…</div>';
+    try{d=await loadBills(id);}catch(e){box.innerHTML='';return;}
+  }
+  if(pid()!==id||!document.getElementById('mbBox'))return;
+  MB.id=id;MB.data=d;MB.mode='auto';draw();
+}
+function draw(){
+  var box=document.getElementById('mbBox');if(!box||!MB.data)return;
+  var ob=openBills();
+  if(!ob.length){PRE='';box.innerHTML='<div class="card" style="margin:0;background:#f0fdf4">No outstanding membership bill for this member – nothing to collect.</div>';return;}
+  var h='<div class="card" style="margin:0;background:#f9fafb"><b>Outstanding Membership Bills</b>'
+   +'<div class="tw" style="margin-top:8px"><table><thead><tr><th>Bill ID</th><th>Plan</th><th>Start – Expiry</th><th>Total Payable</th><th>Already Paid</th><th>Pending</th><th>This Payment</th></tr></thead><tbody>';
+  ob.forEach(function(b){
+    h+='<tr><td><b>'+esc(b.MembershipBillID)+'</b></td><td>'+esc(b.Plan)+'</td><td>'+esc(b.StartDate)+' – '+esc(b.ExpiryDate)+'</td><td>'+money(b.Payable)+'</td><td>'+money(b.Paid)+'</td><td><b style="color:var(--bad)">'+money(b.Pending)+'</b></td><td class="mbc" data-id="'+esc(b.MembershipBillID)+'" data-max="'+n(b.Pending)+'"></td></tr>';
+  });
+  h+='</tbody></table></div>'
+   +'<div style="margin:10px 0 4px;display:flex;flex-direction:column;gap:6px">'
+   +'<label style="display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:500"><input type="radio" name="mbMode" value="auto" checked style="width:auto"> Auto Allocate – Oldest Due First</label>'
+   +'<label style="display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:500"><input type="radio" name="mbMode" value="manual" style="width:auto"> Manual Allocation – Select Membership Bill</label></div>'
+   +'<div id="mbNote" style="font-size:13px"></div></div>';
+  box.innerHTML=h;cells();onAmt();
+  if(PRE){   /* opened from the Action menu > Payment Received : that bill is pre-selected in Manual mode */
+    var want=PRE;PRE='';
+    var bi=ob.filter(function(b){return b.MembershipBillID===want;})[0];
+    if(bi){
+      MB.mode='manual';var rb=box.querySelector('input[name=mbMode][value=manual]');if(rb)rb.checked=true;cells();
+      var am=document.getElementById('f_amt'),inp=box.querySelector('.mbAmt[data-id="'+want+'"]');
+      if(am&&!n(am.value))am.value=n(bi.Pending);
+      if(inp)inp.value=Math.min(n(am.value),n(bi.Pending));
+      updManual();if(am)am.focus();
+    }
+  }
+}
+function cells(){
+  var box=document.getElementById('mbBox');if(!box)return;
+  [].slice.call(box.querySelectorAll('td.mbc')).forEach(function(td){
+    var id=td.getAttribute('data-id'),mx=td.getAttribute('data-max');
+    td.innerHTML=MB.mode==='manual'
+      ?'<span class="gap" style="flex-wrap:nowrap"><input type="number" class="mbAmt" min="0" step="any" data-id="'+id+'" data-max="'+mx+'" placeholder="0" style="width:96px"><button type="button" class="btn sm g" data-fill="'+id+'" title="Fill the remaining amount">Fill</button></span>'
+      :'<b data-auto="'+id+'">–</b>';
+  });
+}
+function onAmt(){if(MB.mode==='manual')updManual();else updAuto();}
+function updAuto(){
+  var box=document.getElementById('mbBox'),note=document.getElementById('mbNote');if(!box||!note)return;
+  var amt=n(document.getElementById('f_amt').value),out=totalOut(),pl=autoPlan(amt);
+  [].slice.call(box.querySelectorAll('[data-auto]')).forEach(function(s){var v=pl[s.getAttribute('data-auto')]||0;s.textContent=v>0?money(v):'–';});
+  note.innerHTML=amt>out+0.005
+    ?'<span style="color:var(--bad)">Amount is more than the total outstanding '+money(out)+' – it cannot be recorded.</span>'
+    :'<span class="mut">Total outstanding '+money(out)+(amt>0?' · after this payment '+money(r2(out-amt)):'')+'. The payment fills the oldest bill first and continues to the next one.</span>';
+}
+function updManual(){
+  var note=document.getElementById('mbNote'),box=document.getElementById('mbBox');if(!note||!box)return;
+  var amt=n(document.getElementById('f_amt').value),tot=0;
+  [].slice.call(box.querySelectorAll('.mbAmt')).forEach(function(i){tot+=n(i.value);});tot=r2(tot);
+  var left=r2(amt-tot),ok=Math.abs(left)<0.005&&amt>0;
+  note.innerHTML='<span style="color:'+(ok?'var(--ok)':'var(--bad)')+'">Allocated '+money(tot)+' of '+money(amt)+(ok?' ✓':left>0?' · still to allocate '+money(left):' · over-allocated by '+money(-left))+'</span> <span class="mut">· total outstanding '+money(totalOut())+'</span>';
+}
+wrap(window,'payInfo',billUI);
+
+/* Save & Receipt : sends the allocation choice to the server (old behaviour is kept when the bills could not be loaded) */
+window.savePay=async function(){
+  var id=pid();if(!mem(id).MemberID)return toast('Select a valid member',1);
+  var amt=n($('#f_amt').value);if(amt<=0)return toast('Enter a valid amount',1);
+  var req={memberId:id,date:$('#f_date').value,amount:amt,mode:$('#f_mode').value,ref:$('#f_ref').value,notes:$('#f_notes').value};
+  if(MB.data&&MB.id===id){
+    if(!openBills().length)return toast('No outstanding membership bill for this member',1);
+    if(amt>totalOut()+0.005)return toast('Payment cannot be more than the total outstanding '+money(totalOut()),1);
+    if(MB.mode==='manual'){
+      var list=[].slice.call(document.querySelectorAll('#mbBox .mbAmt')).map(function(i){return {billId:i.getAttribute('data-id'),amount:n(i.value)};}).filter(function(x){return x.amount>0;});
+      var tot=r2(list.reduce(function(s,x){return s+x.amount;},0));
+      if(!list.length)return toast('Enter the amount for at least one membership bill',1);
+      if(Math.abs(tot-amt)>0.005)return toast('Allocated total '+money(tot)+' must be equal to the amount received '+money(amt),1);
+      req.allocMode='manual';req.allocations=list;
+    }else req.allocMode='auto';
+  }
+  var r=await call('addPayment',req);closeM();V[page]();toast('Payment recorded');receipt(r.paymentId);
+};
+
+/* ---------- Member profile > Membership History (one row per bill + Action menu) ---------- */
+function histHTML(d){
+  var al={};d.allocs.forEach(function(a){(al[a.MembershipBillID]=al[a.MembershipBillID]||[]).push(a);});
+  var h='<table><thead><tr><th style="width:44px"></th><th>Bill ID</th><th>Plan</th><th>Start</th><th>Expiry</th><th>Payable</th><th>Paid</th><th>Pending</th><th style="text-align:center;width:70px">Action</th></tr></thead><tbody>';
+  d.bills.forEach(function(b,i){
+    var ps=al[b.MembershipBillID]||[],cur=i===d.bills.length-1,up=b.StartDate>DB.today;
+    h+='<tr style="cursor:pointer" onclick="MBH('+i+')"><td><button type="button" class="btn sm g" id="mbb'+i+'" style="padding:2px 9px;transition:transform .15s" title="Show payments">&rsaquo;</button></td>'
+      +'<td><b>'+esc(b.MembershipBillID)+'</b></td><td>'+esc(b.Plan)+(cur?' (current)':'')+' '+bd(b.Status)+(up?' '+bd('Upcoming'):'')+'<small class="mut" style="display:block">'+ps.length+' payment(s)</small></td>'
+      +'<td>'+esc(b.StartDate)+'</td><td>'+esc(b.ExpiryDate)+'</td><td>'+money(b.Payable)+'</td><td>'+money(b.Paid)+'</td><td>'+money(b.Pending)+'</td>'
+      +'<td style="text-align:center"><button type="button" class="mbDots" data-bill="'+esc(b.MembershipBillID)+'" title="Actions" aria-label="Actions" onclick="event.stopPropagation();MBM(this)">&#8942;</button></td></tr>';
+    h+='<tr id="mbd'+i+'" style="display:none"><td></td><td colspan="8" style="background:#fafafa;padding:8px 10px">'+(ps.length
+      ?'<table><thead><tr><th>Payment ID</th><th>Date</th><th>Applied to this bill</th><th>Mode</th><th></th></tr></thead><tbody>'+ps.map(function(a){
+        var p=DB.payments.find(function(x){return x.PaymentID===a.PaymentID;})||{};
+        return '<tr><td>'+esc(a.PaymentID)+'</td><td>'+esc(a.Date)+'</td><td>'+money(a.Amount)+(p.Received&&r2(p.Received)!==r2(a.Amount)?'<small class="mut" style="display:block">of '+money(p.Received)+' received</small>':'')+'</td><td>'+esc(p.Mode||'')+'</td><td><button type="button" class="btn sm g" onclick="receipt(\''+esc(a.PaymentID)+'\')">Receipt</button></td></tr>';
+      }).join('')+'</tbody></table>'
+      :'<span class="mut">No payments recorded for this membership bill.</span>')+'</td></tr>';
+  });
+  return h+'</tbody></table>';
+}
+window.MBH=function(i){var d=document.getElementById('mbd'+i),b=document.getElementById('mbb'+i);if(!d)return;var o=d.style.display==='none';d.style.display=o?'table-row':'none';b.style.transform=o?'rotate(90deg)':'';};
+function histHead(md){return [].slice.call(md.querySelectorAll('h3')).filter(function(h){return h.textContent.trim()==='Membership History';})[0];}
+function paint(id){
+  var md=document.querySelector('#modalRoot .md');if(!md||!BL[id]||PROF.id!==id)return;
+  var hh=histHead(md);if(!hh)return;var t=hh.nextElementSibling;
+  if(t&&t.classList.contains('tw')&&BL[id].bills&&BL[id].bills.length)t.innerHTML=histHTML(BL[id]);
+}
+/* the moment the profile opens: drop the old "Payment History" block (no flicker) and show the bills right away */
+new MutationObserver(function(){
+  var md=document.querySelector('#modalRoot .md');if(!md||md.getAttribute('data-mbp'))return;
+  var hh=histHead(md);if(!hh||typeof PROF==='undefined'||!PROF.id)return;
+  md.setAttribute('data-mbp','1');
+  [].slice.call(md.querySelectorAll('h3')).filter(function(h){return h.textContent.trim()==='Payment History';}).forEach(function(h){var t=h.nextElementSibling;if(t&&t.classList.contains('tw'))t.remove();h.remove();});
+  if(BL[PROF.id])paint(PROF.id);
+  else{var t=hh.nextElementSibling;if(t&&t.classList.contains('tw'))t.innerHTML='<div class="mut" style="padding:16px;text-align:center">Loading membership bills…</div>';}
+}).observe(document.getElementById('modalRoot'),{childList:true,subtree:true});
+var _vm=window.viewMember;
+if(typeof _vm==='function')window.viewMember=async function(id){
+  var pr=loadBills(id).catch(function(){});            /* starts at once, in parallel with the profile data */
+  var r=await _vm.apply(this,arguments);
+  await pr;try{paint(id);}catch(e){}
+  return r;
+};
+
+/* ---------- Action menu (three dots) ---------- */
+function findBill(id){var d=BL[PROF.id];if(!d)return null;var b=d.bills.filter(function(x){return x.MembershipBillID===id;})[0];return b?{b:b,d:d,mid:PROF.id}:null;}
+function billPays(x){var o=[];x.d.allocs.forEach(function(a){if(a.MembershipBillID===x.b.MembershipBillID){var p=DB.payments.find(function(q){return q.PaymentID===a.PaymentID;})||{};o.push({id:a.PaymentID,date:a.Date,amt:a.Amount,mode:p.Mode||'',ref:p.Reference||''});}});return o;}
+var MENU=null,MENUFOR=null;
+function closeMenu(){if(MENU){MENU.remove();MENU=null;MENUFOR=null;}}
+document.addEventListener('click',function(e){if(MENU&&!MENU.contains(e.target))closeMenu();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')closeMenu();});
+window.addEventListener('resize',closeMenu);document.addEventListener('scroll',closeMenu,true);
+var ITEMS=[['view','&#128065;','View'],['pay','&#128176;','Payment Received'],['print','&#128424;','Print'],['edit','&#9999;&#65039;','Edit'],['wa','&#128172;','Share on WhatsApp'],['pdf','&#128196;','Download PDF']];
+window.MBM=function(btn){
+  var id=btn.getAttribute('data-bill'),same=MENUFOR===btn;closeMenu();if(same)return;
+  var m=document.createElement('div');m.className='mbMenu';
+  m.innerHTML='<div style="padding:6px 10px 4px;font-size:12px;color:#6b7280">'+esc(id)+'</div>'+ITEMS.map(function(it,i){return (i===2?'<hr>':'')+'<button type="button" data-act="'+it[0]+'"><span>'+it[1]+'</span>'+it[2]+'</button>';}).join('');
+  document.body.appendChild(m);
+  var r=btn.getBoundingClientRect(),w=220,left=Math.max(8,Math.min(innerWidth-w-8,r.right-w)),top=r.bottom+6;
+  if(top+m.offsetHeight>innerHeight-8)top=Math.max(8,r.top-m.offsetHeight-6);
+  m.style.left=left+'px';m.style.top=top+'px';
+  m.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;var a=b.getAttribute('data-act');closeMenu();ACT[a](id);});
+  MENU=m;MENUFOR=btn;
+};
+var ACT={view:viewBill,pay:payBill,print:printBill,edit:editBill,wa:waBill,pdf:pdfBill};
+
+function summary(x){var b=x.b,m=mem(x.mid);return [['Bill ID',b.MembershipBillID],['Member',(m.Name||b.MemberName)+' ('+x.mid+')'],['Plan',b.Plan],['Start',b.StartDate],['Expiry',b.ExpiryDate],['Total Payable',money(b.Payable)],['Already Paid',money(b.Paid)],['Pending',money(b.Pending)],['Status',b.Status],['Source',b.Source],['Created',b.CreatedAt]];}
+
+function viewBill(id){
+  var x=findBill(id);if(!x)return;var ps=billPays(x),mid=x.mid;
+  modal('<div class="bar"><h3 style="margin:0">Membership Bill – '+esc(id)+'</h3><button class="btn sm g" onclick="viewMember(\''+mid+'\')">&larr; Back to profile</button></div>'
+   +'<div class="grid" style="margin-top:12px">'+summary(x).map(function(r){return '<div><label>'+r[0]+'</label>'+esc(r[1]||'-')+'</div>';}).join('')+'</div>'
+   +'<h3 style="margin-top:18px">Payments on this bill</h3><div class="tw">'+tbl([['Payment ID',function(p){return esc(p.id);}],['Date',function(p){return esc(p.date);}],['Applied to this bill',function(p){return money(p.amt);}],['Mode',function(p){return esc(p.mode);}],['',function(p){return '<button class="btn sm g" onclick="receipt(\''+esc(p.id)+'\')">Receipt</button>';}]],ps)+'</div>'
+   +'<div class="gap end" style="margin-top:14px"><button class="btn g" onclick="closeM()">Close</button><button class="btn k" onclick="MBX.pay(\''+id+'\')">Payment Received</button><button class="btn g" onclick="MBX.print(\''+id+'\')">&#128424; Print</button><button class="btn g" onclick="MBX.pdf(\''+id+'\')">Download PDF</button><button class="btn w" onclick="MBX.wa(\''+id+'\')">WhatsApp</button><button class="btn" onclick="MBX.edit(\''+id+'\')">Edit</button></div>');
+}
+window.MBX=ACT;
+function payBill(id){
+  var x=findBill(id);if(!x)return;
+  if(r2(x.b.Pending)<=0.004)return toast('This membership bill is already fully paid',1);
+  PRE=id;payForm(x.mid);
+  if(!document.getElementById('f_mem'))PRE='';
+}
+function stmt(x){
+  var ps=billPays(x),G=typeof GYM!=='undefined'?GYM:'Gym';
+  return '<div style="font-family:Arial;max-width:640px;margin:auto;padding:20px;color:#111"><h2 style="text-align:center;margin:0">'+esc(G)+'</h2><p style="text-align:center;margin:4px 0 16px">Membership Bill</p>'
+   +'<table style="width:100%;border-collapse:collapse;font-size:14px">'+summary(x).map(function(r){return '<tr><td style="padding:5px 0;border-bottom:1px solid #ddd;color:#555;width:38%">'+r[0]+'</td><td style="padding:5px 0;border-bottom:1px solid #ddd;text-align:right"><b>'+esc(r[1]||'-')+'</b></td></tr>';}).join('')+'</table>'
+   +'<h3 style="margin:18px 0 6px">Payments</h3><table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="text-align:left;border-bottom:1px solid #999"><th style="padding:4px 0">Payment ID</th><th>Date</th><th>Mode</th><th style="text-align:right">Amount</th></tr>'
+   +(ps.length?ps.map(function(p){return '<tr><td style="padding:4px 0">'+esc(p.id)+'</td><td>'+esc(p.date)+'</td><td>'+esc(p.mode)+'</td><td style="text-align:right">'+money(p.amt)+'</td></tr>';}).join(''):'<tr><td colspan="4" style="padding:8px 0;color:#777">No payments recorded</td></tr>')
+   +'</table><p style="text-align:center;margin-top:20px;font-size:12px">Thank you!</p></div>';
+}
+function printBill(id){var x=findBill(id);if(!x)return;doPrint(stmt(x));}
+
+function editBill(id){
+  var x=findBill(id);if(!x)return;var b=x.b,mid=x.mid;
+  var plans=DB.plans.map(function(p){return '<option value="'+esc(p.Name)+'">';}).join('');
+  modal('<h3>Edit Membership Bill – '+esc(id)+'</h3><p class="mut">'+esc(mem(mid).Name)+' ('+esc(mid)+') · already paid '+money(b.Paid)+'</p><div class="grid">'
+   +'<div class="full"><label>Plan *</label><input id="eb_plan" list="eb_pl" value="'+esc(b.Plan)+'"><datalist id="eb_pl">'+plans+'</datalist></div>'
+   +'<div><label>Start Date *</label><input type="date" id="eb_s" value="'+esc(b.StartDate)+'"></div><div><label>Expiry Date *</label><input type="date" id="eb_e" value="'+esc(b.ExpiryDate)+'"></div>'
+   +'<div class="full"><label>Total Payable (this bill only) *</label><input type="number" min="0" step="any" id="eb_p" value="'+esc(b.Payable)+'"></div></div>'
+   +'<p class="mut">Payable cannot be lower than the amount already paid ('+money(b.Paid)+'). Member totals update automatically.</p>'
+   +'<div class="gap end"><button class="btn g" onclick="viewMember(\''+mid+'\')">Cancel</button><button class="btn" id="eb_save">Save Changes</button></div>');
+  document.getElementById('eb_save').onclick=async function(){
+    var o={billId:id,plan:document.getElementById('eb_plan').value.trim(),start:document.getElementById('eb_s').value,expiry:document.getElementById('eb_e').value,payable:n(document.getElementById('eb_p').value)};
+    if(!o.plan)return toast('Plan is required',1);if(!o.start||!o.expiry)return toast('Start and expiry dates are required',1);
+    if(o.expiry<o.start)return toast('Expiry date cannot be before the start date',1);
+    if(o.payable<n(b.Paid)-0.005)return toast('Payable cannot be less than the amount already paid '+money(b.Paid),1);
+    await call('editBill',o);toast('Membership bill updated');V[page]();viewMember(mid);
+  };
+}
+
+function waBill(id){
+  var x=findBill(id);if(!x)return;var b=x.b,m=mem(x.mid),G=typeof GYM!=='undefined'?GYM:'our gym';
+  var num=String(m.WhatsApp||m.Mobile||'').replace(/\D/g,'');if(num.length===10&&typeof CC!=='undefined')num=CC+num;
+  var msg='Hello '+(m.Name||'')+', here is your membership bill from '+G+'.\nBill ID: '+b.MembershipBillID+'\nPlan: '+b.Plan+'\nValid: '+b.StartDate+' to '+b.ExpiryDate+'\nTotal Payable: '+money(b.Payable)+'\nPaid: '+money(b.Paid)+'\nPending: '+money(b.Pending)+'\nThank you!';
+  var SL=String.fromCharCode(47);window.open('https:'+SL+SL+'wa.me'+SL+num+'?text='+encodeURIComponent(msg),'_blank');
+}
+
+function loadPdf(){return new Promise(function(ok,no){if(window.jspdf)return ok();var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s);});}
+async function pdfBill(id){
+  var x=findBill(id);if(!x)return;
+  try{await loadPdf();}catch(e){toast('PDF library could not load – opening print dialog (choose Save as PDF)',1);return printBill(id);}
+  var J=window.jspdf.jsPDF,d=new J({unit:'mm',format:'a4'}),G=typeof GYM!=='undefined'?GYM:'Gym',y=20,rs=function(v){return 'Rs. '+n(v).toLocaleString('en-IN');};
+  d.setFont('helvetica','bold');d.setFontSize(18);d.text(String(G),105,y,{align:'center'});y+=8;d.setFontSize(12);d.setFont('helvetica','normal');d.text('Membership Bill',105,y,{align:'center'});y+=10;
+  var rows=summary(x).map(function(r){return [r[0],String(r[1]==null?'':r[1]).replace('\u20B9','Rs. ')];});
+  rows.forEach(function(r){d.setFontSize(11);d.setTextColor(100);d.text(r[0],20,y);d.setTextColor(0);d.setFont('helvetica','bold');d.text(r[1],190,y,{align:'right'});d.setFont('helvetica','normal');d.setDrawColor(220);d.line(20,y+2,190,y+2);y+=8;});
+  y+=4;d.setFont('helvetica','bold');d.setFontSize(12);d.text('Payments',20,y);y+=7;d.setFontSize(10);d.text('Payment ID',20,y);d.text('Date',65,y);d.text('Mode',105,y);d.text('Amount',190,y,{align:'right'});d.setFont('helvetica','normal');y+=2;d.line(20,y,190,y);y+=6;
+  var ps=billPays(x);
+  if(!ps.length){d.setTextColor(120);d.text('No payments recorded',20,y);d.setTextColor(0);y+=6;}
+  ps.forEach(function(p){if(y>280){d.addPage();y=20;}d.text(String(p.id),20,y);d.text(String(p.date),65,y);d.text(String(p.mode),105,y);d.text(rs(p.amt),190,y,{align:'right'});y+=6;});
+  d.setFontSize(9);d.setTextColor(120);d.text('Thank you!',105,Math.min(y+12,288),{align:'center'});
+  d.save(id+'.pdf');
+}
+
+/* ---------- Receipt : shows which membership bill(s) the payment was applied to ---------- */
+wrap(window,'receipt',async function(id){
+  var p=DB.payments.find(function(x){return x.PaymentID===id;});if(!p)return;
+  var d=BL[p.MemberID]||await loadBills(p.MemberID),al=(d&&d.allocs||[]).filter(function(a){return a.PaymentID===id;});if(!al.length)return;
+  var box=document.querySelector('#modalRoot .md > div[style*="dashed"]');if(!box||box.textContent.indexOf(id)<0||box.querySelector('.mbAlloc'))return;
+  var bl={};d.bills.forEach(function(b){bl[b.MembershipBillID]=b;});
+  box.insertAdjacentHTML('beforeend','<div class="mbAlloc" style="margin-top:12px;font-size:13px"><b>Applied to membership bill(s)</b><table style="width:100%;font-size:13px;margin-top:4px">'
+    +al.map(function(a){var b=bl[a.MembershipBillID]||{};return '<tr><td style="padding:3px 0">'+esc(a.MembershipBillID)+'<br><span style="color:#555">'+esc(b.Plan||a.Plan)+'</span></td><td style="text-align:right"><b>'+money(a.Amount)+'</b></td></tr>';}).join('')+'</table></div>');
+  var pb=[].slice.call(document.querySelectorAll('#modalRoot .md button')).filter(function(x){return (x.getAttribute('onclick')||'').indexOf('doPrint(rcpt')>=0;})[0];
+  if(pb)pb.onclick=function(){doPrint(box.outerHTML);};
+});
+})();
+</script>
 </body>
 </html>
