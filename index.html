@@ -1465,7 +1465,7 @@ function loadBills(id){
   INF[id]=p;return p;
 }
 var _c2=window.call;
-window.call=async function(a,p,o){var r=await _c2(a,p,o);if(/^(addPayment|renew|saveMember|editPayment|editBill|deleteMember)$/.test(a))BL={};return r;};
+window.call=async function(a,p,o){var r=await _c2(a,p,o);if(/^(addPayment|renew|saveMember|editPayment|editBill|deleteMember|deletePayment)$/.test(a))BL={};return r;};
 
 /* ---------- Record Payment / Add Payment / Collect : outstanding bills + allocation choice ---------- */
 async function billUI(){
@@ -1776,6 +1776,85 @@ wrap(window,'receipt',async function(id){
   var pb=[].slice.call(document.querySelectorAll('#modalRoot .md button')).filter(function(x){return (x.getAttribute('onclick')||'').indexOf('doPrint(rcpt')>=0;})[0];
   if(pb)pb.onclick=function(){doPrint(box.outerHTML);};
 });
+})();
+</script>
+<script>
+/* ===== FEES & PAYMENTS : ACTION MENU (added - nothing existing is changed) ===== */
+(function(){
+var MENU=null,MENUFOR=null;
+function closeMenu(){if(MENU){MENU.remove();MENU=null;MENUFOR=null;}}
+document.addEventListener('click',function(e){if(MENU&&!MENU.contains(e.target))closeMenu();});
+document.addEventListener('keydown',function(e){if(e.key==='Escape')closeMenu();});
+window.addEventListener('resize',closeMenu);document.addEventListener('scroll',closeMenu,true);
+
+function pay(id){return DB.payments.find(function(x){return x.PaymentID===id;});}
+function canEdit(){return typeof can==='function'?can('payments','edit'):true;}
+
+/* replace the Receipt button with the three-dot button, every time the table is drawn */
+function decorate(){
+  var t=document.querySelector('#ptb table');if(!t)return;
+  var th=t.querySelector('thead th:last-child');if(th){th.textContent='Action';th.style.textAlign='center';}
+  [].slice.call(t.querySelectorAll('tbody button[onclick^="receipt("]')).forEach(function(b){
+    var id=(b.getAttribute('onclick').match(/'([^']+)'/)||[])[1];if(!id)return;
+    var td=b.parentNode;td.style.textAlign='center';
+    td.innerHTML='<button type="button" class="mbDots" data-pay="'+esc(id)+'" title="Actions" aria-label="Actions" onclick="event.stopPropagation();PAYM(this)">&#8942;</button>';
+  });
+}
+var _pl=window.pList;
+window.pList=function(){var r=_pl.apply(this,arguments);decorate();return r;};
+
+var ITEMS=[['view','&#128065;','View'],['pay','&#128176;','Payment Received'],['print','&#128424;','Print'],['edit','&#9999;&#65039;','Edit/Delete'],['wa','&#128172;','Share on WhatsApp'],['pdf','&#128196;','Download PDF']];
+window.PAYM=function(btn){
+  var id=btn.getAttribute('data-pay'),same=MENUFOR===btn;closeMenu();if(same)return;
+  var m=document.createElement('div');m.className='mbMenu';
+  m.innerHTML='<div style="padding:6px 10px 4px;font-size:12px;color:#6b7280">'+esc(id)+'</div>'+ITEMS.map(function(it,i){return (i===2?'<hr>':'')+'<button type="button" data-act="'+it[0]+'"><span>'+it[1]+'</span>'+it[2]+'</button>';}).join('');
+  document.body.appendChild(m);
+  var r=btn.getBoundingClientRect(),w=220,left=Math.max(8,Math.min(innerWidth-w-8,r.right-w)),top=r.bottom+6;
+  if(top+m.offsetHeight>innerHeight-8)top=Math.max(8,r.top-m.offsetHeight-6);
+  m.style.left=left+'px';m.style.top=top+'px';
+  m.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;e.stopPropagation();var a=b.getAttribute('data-act');closeMenu();if(pay(id))ACT[a](id);});
+  MENU=m;MENUFOR=btn;
+};
+
+function payMore(id){
+  var p=pay(id),m=mem(p.MemberID);
+  if(!m.MemberID)return toast('Member no longer exists',1);
+  if(n(m.Pending)<=0)return toast('This member has no pending fees',1);
+  payForm(p.MemberID);
+}
+function editOrDelete(id){
+  if(!canEdit())return toast('Access denied – your role cannot edit payments',1);
+  var p=pay(id);
+  modal('<h3>Receipt '+esc(id)+'</h3><p class="mut">'+esc(p.MemberName)+' · '+money(p.Received)+' · '+esc(p.Date)+'</p><div class="gap end"><button class="btn g" onclick="closeM()">Cancel</button><button class="btn" id="pyEdit">Edit</button><button class="btn" style="background:var(--bad)" id="pyDel">Delete</button></div>');
+  document.getElementById('pyEdit').onclick=function(){editPay(id);};
+  document.getElementById('pyDel').onclick=function(){
+    ask('Delete receipt '+esc(id)+' of '+money(p.Received)+'? The member\'s Paid and Pending amounts will be recalculated. This cannot be undone.',async function(){
+      try{await call('deletePayment',{id:id});V[page]();toast('Payment deleted');}catch(e){}
+    });
+  };
+}
+function loadPdf(){return new Promise(function(ok,no){if(window.jspdf)return ok();var s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';s.onload=ok;s.onerror=no;document.head.appendChild(s);});}
+async function pdf(id){
+  var p=pay(id);
+  try{await loadPdf();}catch(e){toast('PDF library could not load – opening print dialog (choose Save as PDF)',1);return doPrint(rcpt(p));}
+  var d=new window.jspdf.jsPDF({unit:'mm',format:'a4'}),y=20,rs=function(v){return 'Rs. '+n(v).toLocaleString('en-IN');};
+  d.setFont('helvetica','bold');d.setFontSize(18);d.text(String(GYM),105,y,{align:'center'});y+=8;
+  d.setFont('helvetica','normal');d.setFontSize(12);d.text('Payment Receipt',105,y,{align:'center'});y+=12;d.setFontSize(11);
+  [['Receipt No',p.PaymentID],['Date',p.Date],['Member',p.MemberName+' ('+p.MemberID+')'],['Plan',p.Plan],['Total Fees',rs(p.TotalFees)],['Discount',rs(p.Discount)],['Payable',rs(p.Payable)],['Amount Received',rs(p.Received)],['Mode',p.Mode+(p.Reference?' / '+p.Reference:'')],['Balance',rs(p.Balance)],['Status',p.Status]].forEach(function(r){
+    var lines=d.splitTextToSize(String(r[1]==null?'':r[1]),115);
+    d.setTextColor(100);d.text(r[0],20,y);d.setTextColor(0);d.text(lines,190,y,{align:'right'});
+    y+=lines.length*5+1;d.setDrawColor(220);d.line(20,y-3,190,y-3);y+=3;
+  });
+  d.text('Thank you!',105,y+8,{align:'center'});d.save(p.PaymentID+'.pdf');
+}
+var ACT={
+  view:function(id){receipt(id);},
+  pay:payMore,
+  print:function(id){doPrint(rcpt(pay(id)));},
+  edit:editOrDelete,
+  wa:function(id){wa(pay(id).MemberID,'payment',id);},
+  pdf:pdf
+};
 })();
 </script>
 </body>
