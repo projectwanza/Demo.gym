@@ -927,15 +927,17 @@ function histTable(id){
   terms.sort(function(a,b){return a.S<b.S?-1:a.S>b.S?1:a.cur-b.cur;});
   DB.payments.filter(function(p){return p.MemberID===id;}).sort(function(a,b){return a.Date<b.Date?-1:a.Date>b.Date?1:(a.PaymentID<b.PaymentID?-1:1);})
     .forEach(function(p){var k=0;terms.forEach(function(t,i){if(p.Date>=t.S)k=i;});terms[k].pays.push(p);});
-  var h='<table><thead><tr><th style="width:44px"></th><th>Plan</th><th>Start</th><th>Expiry</th><th>Payable</th><th>Paid</th><th>Pending</th></tr></thead><tbody>';
+  window.MHT={id:id,terms:terms};
+  var h='<table><thead><tr><th style="width:44px"></th><th>Plan</th><th>Start</th><th>Expiry</th><th>Payable</th><th>Paid</th><th>Pending</th><th>Bill</th></tr></thead><tbody>';
   terms.forEach(function(t,i){
-    h+='<tr style="cursor:pointer" onclick="MH('+i+')"><td><button type="button" class="btn sm g" id="mhb'+i+'" style="padding:2px 9px;transition:transform .15s" title="Show payments">&rsaquo;</button></td><td>'+esc(t.Plan)+(t.cur?' (current)':'')+'<small class="mut" style="display:block">'+t.pays.length+' payment(s)</small></td><td>'+t.S+'</td><td>'+t.E+'</td><td>'+money(t.Pb)+'</td><td>'+money(t.Pd)+'</td><td>'+money(t.Pn)+'</td></tr>';
-    h+='<tr id="mhd'+i+'" style="display:none"><td></td><td colspan="6" style="background:#fafafa;padding:8px 10px">'+(t.pays.length
+    h+='<tr style="cursor:pointer" onclick="MH('+i+')"><td><button type="button" class="btn sm g" id="mhb'+i+'" style="padding:2px 9px;transition:transform .15s" title="Show payments">&rsaquo;</button></td><td>'+esc(t.Plan)+(t.cur?' (current)':'')+'<small class="mut" style="display:block">'+t.pays.length+' payment(s)</small></td><td>'+t.S+'</td><td>'+t.E+'</td><td>'+money(t.Pb)+'</td><td>'+money(t.Pd)+'</td><td>'+money(t.Pn)+'</td><td><button type="button" class="btn sm g" title="View bill" onclick="event.stopPropagation();BX.termBill('+i+')"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button></td></tr>';
+    h+='<tr id="mhd'+i+'" style="display:none"><td></td><td colspan="7" style="background:#fafafa;padding:8px 10px">'+(t.pays.length
       ?'<table><thead><tr><th>ID</th><th>Date</th><th>Received</th><th>Mode</th><th>Balance</th><th>Status</th><th></th></tr></thead><tbody>'+t.pays.map(function(p){return '<tr><td>'+p.PaymentID+'</td><td>'+p.Date+'</td><td>'+money(p.Received)+'</td><td>'+esc(p.Mode)+'</td><td>'+money(p.Balance)+'</td><td>'+bd(p.Status)+'</td><td><button type="button" class="btn sm g" onclick="receipt(\''+p.PaymentID+'\')">Receipt</button></td></tr>';}).join('')+'</tbody></table>'
       :'<span class="mut">No payments recorded for this membership.</span>')+'</td></tr>';
   });
   return h+'</tbody></table>';
 }
+window.histTable=histTable;
 window.MH=function(i){var d=document.getElementById('mhd'+i),b=document.getElementById('mhb'+i);if(!d)return;var o=d.style.display==='none';d.style.display=o?'table-row':'none';b.style.transform=o?'rotate(90deg)':'';};
 function profileTweaks(id){
   var md=document.querySelector('#modalRoot .md');if(!md)return;
@@ -1440,7 +1442,8 @@ function mk(b,s,m,pid){
   return {no:pid?((typeof rcptNo==='function')?rcptNo(pid):pid):'',date:DB.today,
     member:{id:m.MemberID,name:m.Name,mobile:m.Mobile,wa:m.WhatsApp},
     plans:b.plans,charges:b.charges,planTotal:ps,chargeTotal:cs,subtotal:sub,carried:s.carry,discount:s.disc,
-    payable:pay,received:s.paid,mode:s.mode,ref:s.ref,balance:bal,status:stat(bal,s.paid)};
+    payable:pay,received:s.paid,mode:s.mode,ref:s.ref,balance:bal,status:stat(bal,s.paid),
+    pays:pid?DB.payments.filter(function(x){return x.PaymentID===pid;}):[]};
 }
 
 /* ---------- HTML bill (view + print) ---------- */
@@ -1466,6 +1469,8 @@ function html(B){
   '<tr><td colspan="2" style="border-top:2px solid #111"></td></tr>'+
   row(B.balance<0?'Advance Balance':'Outstanding Balance',money(Math.abs(B.balance)),1,B.balance>0?'#dc2626':'#166534')+
   row('Status','<b>'+esc(B.status)+'</b>')+'</table>'+
+  (B.pays&&B.pays.length>1?'<div style="margin-top:14px;overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th '+th+'>Receipt No</th><th '+th+'>Date</th><th '+th+'>Mode</th><th '+thr+'>Received</th></tr></thead><tbody>'+
+    B.pays.map(function(p){return '<tr><td '+td+'>'+esc(p.PaymentID)+'</td><td '+td+'>'+esc(p.Date)+'</td><td '+td+'>'+esc(p.Mode)+'</td><td '+tdr+'>'+money(p.Received)+'</td></tr>';}).join('')+'</tbody></table></div>':'')+
   '<p style="text-align:center;margin:18px 0 0;font-size:12px;color:#555">Thank you for choosing '+esc(GYM)+'! This is a computer generated bill.</p></div>';
 }
 
@@ -1474,6 +1479,7 @@ function waText(B){
   var L=['*'+GYM+'* - Bill / Receipt','Bill No: '+(B.no||'-')+'  |  Date: '+B.date,'Member: '+B.member.name+' ('+B.member.id+')','','*Membership Plans*'];
   B.plans.forEach(function(p,i){L.push((i+1)+'. '+p.name+' - '+fm(p.price)+' ('+p.start+' to '+p.expiry+')');});
   if(B.charges.length){L.push('','*Additional Charges*');B.charges.forEach(function(c,i){L.push((i+1)+'. '+c.desc+' - '+fm(c.amt));});}
+  if(B.pays&&B.pays.length>1){L.push('','*Payments Received*');B.pays.forEach(function(p){L.push(p.PaymentID+' - '+p.Date+' - '+fm(p.Received)+' ('+p.Mode+')');});}
   L.push('','Subtotal: '+fm(B.subtotal));
   if(B.carried)L.push('Previous balance: '+fm(B.carried));
   L.push('Discount: -'+fm(B.discount).replace('-',''),'Total payable: '+fm(B.payable),'Amount received: '+fm(B.received)+(B.mode?' ('+B.mode+')':''),
@@ -1511,6 +1517,9 @@ function pdf(B){
   if(B.charges.length){y-=6;need(40);
     BX(MX,y-5,R-MX,18,0.9);T(MX+4,y,'#',9,1);T(MX+20,y,'Additional Charge',9,1);T(R-4,y,'Amount',9,1,'r');y-=20;
     B.charges.forEach(function(c,i){need(20);T(MX+4,y,String(i+1),10,0);T(MX+20,y,fit(c.desc,10,0,340),10,0);T(R-4,y,fm(c.amt),10,0,'r');y-=6;LN(MX,y,R,y,0.4);y-=14;});}
+  if(B.pays&&B.pays.length>1){y-=6;need(40+B.pays.length*20);
+    BX(MX,y-5,R-MX,18,0.9);T(MX+4,y,'Receipt No',9,1);T(200,y,'Date',9,1);T(300,y,'Mode',9,1);T(R-4,y,'Received',9,1,'r');y-=20;
+    B.pays.forEach(function(p){need(20);T(MX+4,y,fit(p.PaymentID,10,0,150),10,0);T(200,y,p.Date,10,0);T(300,y,fit(p.Mode,10,0,120),10,0);T(R-4,y,fm(p.Received),10,0,'r');y-=6;LN(MX,y,R,y,0.4);y-=14;});}
   /* summary */
   need(190);y-=8;var LX=345;
   function S(l,v,b,sz){T(LX,y,l,sz||10,b);T(R-4,y,v,sz||10,b,'r');y-=15;}
@@ -1543,10 +1552,15 @@ function pdf(B){
 }
 
 /* ---------- actions ---------- */
-function bar(){return '<div class="gap" id="bxBar" style="margin-top:14px"><button type="button" class="btn sm" onclick="BX.view()">👁 View Bill</button><button type="button" class="btn sm k" onclick="BX.print()">🖨 Print Bill</button><button type="button" class="btn sm" style="background:#2563eb" onclick="BX.pdf()">⬇ Download PDF</button><button type="button" class="btn sm w" onclick="BX.wa()">Share Bill on WhatsApp</button></div>';}
+function bar(){return '<div class="gap" id="bxBar" style="margin-top:14px"><button type="button" class="btn sm" onclick="BX.view()">👁 View Bill</button><button type="button" class="btn sm k" onclick="BX.print()">🖨 Print Bill</button><button type="button" class="btn sm" style="background:#2563eb" onclick="BX.pdf()">⬇ Download PDF</button><button type="button" class="btn sm w" onclick="BX.wa()">Share Bill on WhatsApp</button>'+editBtn(1)+'</div>';}
+function canEdit(){return !!(LB&&LB.pays&&LB.pays.length)&&(typeof payEd!=='function'||payEd());}
+function editBtn(sm){return canEdit()?'<button type="button" class="btn '+(sm?'sm ':'')+'g" onclick="BX.edit()">✏ Edit</button>':'';}
 window.BX={
   last:function(){return LB;},
-  view:function(){if(!LB)return;modal(html(LB)+'<div class="gap end"><button type="button" class="btn g" onclick="closeM()">Close</button><button type="button" class="btn k" onclick="BX.print()">🖨 Print Bill</button><button type="button" class="btn" style="background:#2563eb" onclick="BX.pdf()">⬇ Download PDF</button><button type="button" class="btn w" onclick="BX.wa()">Share Bill on WhatsApp</button></div>',true);},
+  view:function(){if(!LB)return;modal(html(LB)+'<div class="gap end">'+(LB.back?'<button type="button" class="btn g" onclick="viewMember(\''+LB.back+'\')">← Back</button>':'')+'<button type="button" class="btn g" onclick="closeM()">Close</button>'+editBtn()+'<button type="button" class="btn k" onclick="BX.print()">🖨 Print Bill</button><button type="button" class="btn" style="background:#2563eb" onclick="BX.pdf()">⬇ Download PDF</button><button type="button" class="btn w" onclick="BX.wa()">Share Bill on WhatsApp</button></div>',true);},
+  edit:function(){if(!canEdit())return;var P=LB.pays;if(P.length===1)return editPay(P[0].PaymentID);
+    modal('<h3>Edit bill - choose a receipt</h3><div class="tw">'+tbl([['Receipt',function(p){return p.PaymentID;}],['Date',function(p){return p.Date;}],['Received',function(p){return money(p.Received);}],['Mode',function(p){return esc(p.Mode);}],['',function(p){return '<button type="button" class="btn sm" onclick="editPay(\''+p.PaymentID+'\')">✏ Edit</button>';}]],P)+'</div><div class="gap end"><button type="button" class="btn g" onclick="BX.view()">← Back to Bill</button></div>');},
+  termBill:function(i){var b=term(i);if(!b)return;LB=b;BX.view();},
   print:function(){if(LB)doPrint(html(LB));},
   pdf:function(){if(!LB)return;
     try{var b=pdf(LB),u=URL.createObjectURL(b),a=document.createElement('a'),nm='Bill_'+String(LB.no||LB.member.id).replace(/[^\w.-]+/g,'_')+'_'+LB.date+'.pdf';
@@ -1556,6 +1570,39 @@ window.BX={
     var SL=String.fromCharCode(47);window.open('https:'+SL+SL+'wa.me/'+num+'?text='+encodeURIComponent(waText(LB)),'_blank');}
 };
 window.BX._pdf=pdf;window.BX._wa=waText;window.BX._html=html;
+
+/* ---------- Membership History -> bill of that membership (from the eye icon) ---------- */
+function durOf(s,e){var a=s.split('-').map(Number),b=e.split('-').map(Number),m=(b[0]-a[0])*12+(b[1]-a[1]);
+  if(m>0&&addDur(s,m,'Months')===e)return {duration:m,unit:'Months'};
+  return {duration:Math.round((Date.parse(e)-Date.parse(s))/864e5),unit:'Days'};}
+function parseBill(notes){var s=String(notes||''),k=s.indexOf('Bill:');if(k<0)return null;
+  var pl=[],ch=[];s.slice(k+5).trim().split(' + ').forEach(function(x){
+    var m=x.match(/^(.*) (-?\d+(?:\.\d+)?) \((\d{4}-\d\d-\d\d) to (\d{4}-\d\d-\d\d)\)$/);
+    if(m){var d=durOf(m[3],m[4]);pl.push({name:m[1],price:n(m[2]),start:m[3],expiry:m[4],duration:d.duration,unit:d.unit});return;}
+    m=x.match(/^(.*) (-?\d+(?:\.\d+)?)$/);if(m)ch.push({desc:m[1],amt:n(m[2])});});
+  return pl.length?{plans:pl,charges:ch}:null;}
+function term(i){
+  var T=window.MHT;if(!T||!T.terms||!T.terms[i])return null;
+  var t=T.terms[i],m=mem(T.id),pays=t.pays||[],pb=null,pp=null;
+  pays.some(function(p){var x=parseBill(p.Notes);if(x){pb=x;pp=p;return true;}return false;});
+  var first=pp||pays[0],disc=first?n(first.Discount):0,plans,charges;
+  if(pb){plans=pb.plans;charges=pb.charges;}
+  else{var d=durOf(t.S,t.E);plans=[{name:t.Plan,price:first?n(first.TotalFees):n(t.Pb),start:t.S,expiry:t.E,duration:d.duration,unit:d.unit}];charges=[];}
+  var ps=0,cs=0;plans.forEach(function(p){ps+=n(p.price);});charges.forEach(function(c){cs+=n(c.amt);});
+  var sub=ps+cs,bal=n(t.Pb)-n(t.Pd),modes=[];pays.forEach(function(p){if(p.Mode&&modes.indexOf(p.Mode)<0)modes.push(p.Mode);});
+  return {no:first?((typeof rcptNo==='function')?rcptNo(first.PaymentID):first.PaymentID):'',date:first?first.Date:t.S,
+    member:{id:m.MemberID,name:m.Name,mobile:m.Mobile,wa:m.WhatsApp},plans:plans,charges:charges,planTotal:ps,chargeTotal:cs,subtotal:sub,
+    carried:n(t.Pb)-(sub-disc),discount:disc,payable:n(t.Pb),received:n(t.Pd),mode:modes.join(', '),ref:'',balance:bal,status:stat(bal,n(t.Pd)),pays:pays,back:T.id};}
+
+/* Payment History must not flash: strip it (and pre-build the new Membership History table) BEFORE the profile is shown */
+var _modal=window.modal;
+window.modal=function(h,wide){
+  try{if(typeof h==='string'&&h.indexOf('>Payment History<')>=0){
+    h=h.replace(/<h3[^>]*>Payment History<\/h3>\s*<div class="tw">[\s\S]*?<\/div>/,'');
+    if(typeof window.histTable==='function'&&PROF&&PROF.id)h=h.replace(/(<h3[^>]*>Membership History<\/h3>\s*<div class="tw">)[\s\S]*?(<\/div>)/,function(a,b,c){return b+window.histTable(PROF.id)+c;});
+  }}catch(e){}
+  return _modal.call(this,h,wide);
+};
 
 /* ---------- hooks: Renew + Add New Member (only when the billing box was used) ---------- */
 function snap(){var v=function(k){var e=el('f_'+k);return e?e.value:'';};
