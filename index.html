@@ -1260,32 +1260,39 @@ var mo=new MutationObserver(function(){inject();});
 })();
 </script>
 <script>
-/* ===== MULTI-PLAN + ADDITIONAL CHARGES BILLING (added - nothing existing is changed) =====
-   Paste this whole block at the very END of Admin.html, just BEFORE the final </body> line.
-   It wraps renewForm / memberForm (new member only) / memCalc / saveRenew / saveMember.
-   Existing fields (Plan, StartDate, ExpiryDate, TotalFees, Discount, Final, Paid, Mode, Reference, Pend) stay in the page,
-   so the old save flow and the old API payloads keep working exactly the same. */
+/* ===== MULTI-PLAN + ADDITIONAL CHARGES BILLING v2 (added - nothing existing is changed) =====
+   Each plan row has its OWN editable Start Date / Expiry Date / Duration. Plans are NOT chained any more.
+   Paste this whole block at the very END of Admin.html, just BEFORE the final </body> line (replaces v1 block). */
 (function(){
 var RB=null,SUG=['Admission Fee','Locker','Personal Training','Trainer Fee','Towel','Late Fee','Supplements','Other'];
 function g(k){return document.getElementById('f_'+k);}
+function el(id){return document.getElementById(id);}
 function actPlans(){return DB.plans.filter(function(p){return p.Status!=='Inactive';});}
 function planBy(nm){return DB.plans.find(function(p){return p.Name===nm;});}
-function live(){if(!document.getElementById('rbBox')){RB=null;}return !!RB;}
+function live(){if(!el('rbBox')){RB=null;}return !!RB;}
+function mainStart(){return g('StartDate')?g('StartDate').value:'';}
 
-/* chained expiry: plan 1 runs from Start Date, plan 2 starts when plan 1 ends, ... */
-function chain(){
-  var cur=g('StartDate')?g('StartDate').value:'',ends=[];
-  RB.plans.forEach(function(l){var p=planBy(l.name);if(cur&&p)cur=addDur(cur,n(p.Duration),p.Unit);ends.push(cur||'');});
-  return {ends:ends,expiry:cur||''};
+/* ---- date / duration helpers ---- */
+function calcEnd(l){var d=n(l.dur);if(!l.start||d<=0)return '';return addDur(l.start,d,l.unit==='Days'?'Days':'Months');}
+function calcDur(l){ /* end -> duration: whole months if it matches exactly, otherwise days */
+  if(!l.start||!l.end)return;
+  var s=l.start.split('-').map(Number),e=l.end.split('-').map(Number),m=(e[0]-s[0])*12+(e[1]-s[1]);
+  if(m>0&&addDur(l.start,m,'Months')===l.end){l.dur=m;l.unit='Months';}
+  else{l.dur=Math.round((Date.parse(l.end)-Date.parse(l.start))/864e5);l.unit='Days';}
 }
+function fromPlan(l,p){l.name=p.Name;l.price=n(p.Price);l.dur=n(p.Duration);l.unit=p.Unit==='Days'?'Days':'Months';l.end=calcEnd(l);}
+function paint(i){var l=RB.plans[i],a;
+  if(a=el('rbS'+i))a.value=l.start||'';if(a=el('rbE'+i))a.value=l.end||'';if(a=el('rbD'+i))a.value=l.dur;if(a=el('rbU'+i))a.value=l.unit;}
+
+/* ---- totals; membership expiry = latest plan expiry (add-ons that end earlier never extend it) ---- */
 function sync(full){
   if(!live())return;
-  var ps=0,cs=0;RB.plans.forEach(function(l){ps+=n(l.price);});RB.charges.forEach(function(l){cs+=n(l.amt);});
+  var ps=0,cs=0,mx='';
+  RB.plans.forEach(function(l){ps+=n(l.price);if(l.end&&l.end>mx)mx=l.end;});
+  RB.charges.forEach(function(l){cs+=n(l.amt);});
   g('TotalFees').value=ps+cs;
-  var c=chain();
-  if(full){if(c.expiry)g('ExpiryDate').value=c.expiry;if(RB.plans[0])g('Plan').value=RB.plans[0].name;}
-  c.ends.forEach(function(e,i){var s=document.getElementById('rbE'+i);if(s)s.textContent=e?'valid till '+e:'';});
-  var sm=document.getElementById('rbSum');
+  if(full){if(mx)g('ExpiryDate').value=mx;if(RB.plans[0])g('Plan').value=RB.plans[0].name;}
+  var sm=el('rbSum');
   if(sm)sm.innerHTML='Plans: <b>'+money(ps)+'</b> &nbsp;+&nbsp; Additional charges: <b>'+money(cs)+'</b> &nbsp;=&nbsp; Total: <b>'+money(ps+cs)+'</b>';
   _mc('Discount'); /* original calc: Final = Total - Discount + carried balance; Pending = Final - Paid */
 }
@@ -1293,23 +1300,30 @@ function sync(full){
 var _mc=window.memCalc;
 window.memCalc=function(src){
   if(!live())return _mc.apply(this,arguments);
-  if(src==='StartDate'){sync(true);return;}
+  if(src==='StartDate'){ /* rows whose start the admin has not edited follow the membership Start Date */
+    RB.plans.forEach(function(l,i){if(!l.manual){l.start=mainStart();l.end=calcEnd(l);paint(i);}});
+    sync(true);return;}
   if(src==='Plan'){return;}
   return _mc.apply(this,arguments);
 };
 
 function planRows(){
-  var pl=actPlans();
-  document.getElementById('rbPlans').innerHTML=RB.plans.map(function(l,i){
-    return '<div class="gap" style="margin-bottom:6px;align-items:center;flex-wrap:nowrap">'+
-    '<select style="flex:2;min-width:130px" onchange="RBX.pl('+i+',this.value)">'+pl.map(function(p){return '<option value="'+esc(p.Name)+'"'+(p.Name===l.name?' selected':'')+'>'+esc(p.Name)+' ('+money(p.Price)+')</option>';}).join('')+'</select>'+
-    '<input type="number" min="0" step="any" style="flex:1;min-width:90px" value="'+esc(l.price)+'" oninput="RBX.pp('+i+',this.value)" title="Fees for this plan (editable)">'+
-    '<small id="rbE'+i+'" style="min-width:105px;margin:0"></small>'+
-    '<button type="button" class="btn sm r" onclick="RBX.del(\'p\','+i+')" title="Remove">✕</button></div>';
+  var pl=actPlans(),lb='font-size:11px;margin-bottom:2px';
+  el('rbPlans').innerHTML=RB.plans.map(function(l,i){
+    return '<div style="border:1px solid var(--line);border-radius:8px;padding:8px;margin-bottom:8px">'+
+    '<div class="gap" style="margin-bottom:6px;align-items:flex-end;flex-wrap:nowrap">'+
+      '<div style="flex:2;min-width:130px"><label style="'+lb+'">Plan</label><select onchange="RBX.pl('+i+',this.value)">'+pl.map(function(p){return '<option value="'+esc(p.Name)+'"'+(p.Name===l.name?' selected':'')+'>'+esc(p.Name)+'</option>';}).join('')+'</select></div>'+
+      '<div style="flex:1;min-width:90px"><label style="'+lb+'">Amount</label><input type="number" min="0" step="any" value="'+esc(l.price)+'" oninput="RBX.pp('+i+',this.value)"></div>'+
+      '<button type="button" class="btn sm r" onclick="RBX.del(\'p\','+i+')" title="Remove">✕</button></div>'+
+    '<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px">'+
+      '<div><label style="'+lb+'">Start Date</label><input type="date" id="rbS'+i+'" value="'+esc(l.start)+'" oninput="RBX.ps('+i+',this.value)"></div>'+
+      '<div><label style="'+lb+'">Expiry Date</label><input type="date" id="rbE'+i+'" value="'+esc(l.end)+'" oninput="RBX.pe('+i+',this.value)"></div>'+
+      '<div><label style="'+lb+'">Validity Duration</label><div style="display:flex;gap:6px"><input type="number" min="1" step="1" id="rbD'+i+'" value="'+esc(l.dur)+'" oninput="RBX.pd('+i+',this.value)"><select id="rbU'+i+'" onchange="RBX.pu('+i+',this.value)" style="min-width:84px"><option'+(l.unit==='Days'?' selected':'')+'>Days</option><option'+(l.unit==='Months'?' selected':'')+'>Months</option></select></div></div>'+
+    '</div></div>';
   }).join('');
 }
 function chargeRows(){
-  document.getElementById('rbCharges').innerHTML=RB.charges.length?RB.charges.map(function(l,i){
+  el('rbCharges').innerHTML=RB.charges.length?RB.charges.map(function(l,i){
     return '<div class="gap" style="margin-bottom:6px;align-items:center;flex-wrap:nowrap">'+
     '<input list="rbSug" style="flex:2;min-width:130px" placeholder="Charge description" value="'+esc(l.desc)+'" oninput="RBX.cd('+i+',this.value)">'+
     '<input type="number" min="0" step="any" style="flex:1;min-width:90px" placeholder="Amount" value="'+esc(l.amt)+'" oninput="RBX.ca('+i+',this.value)">'+
@@ -1319,10 +1333,11 @@ function chargeRows(){
 
 function enhance(mode){
   var pw=g('Plan')&&g('Plan').parentNode;
-  if(!pw||!g('TotalFees')||!g('StartDate')||!g('ExpiryDate')||document.getElementById('rbBox'))return;
+  if(!pw||!g('TotalFees')||!g('StartDate')||!g('ExpiryDate')||el('rbBox'))return;
   var act=actPlans();if(!act.length)return;           /* no active plans -> leave the old form untouched */
-  var cur=planBy(g('Plan').value)||act[0];
-  RB={mode:mode,plans:[{name:cur.Name,price:n(g('TotalFees').value)||n(cur.Price)}],charges:[]};
+  var cur=planBy(g('Plan').value)||act[0],row={start:mainStart(),manual:false};
+  fromPlan(row,cur);row.price=n(g('TotalFees').value)||n(cur.Price);
+  RB={mode:mode,plans:[row],charges:[]};
   var grid=pw.parentNode;
   grid.insertBefore(g('StartDate').parentNode,pw);grid.insertBefore(g('ExpiryDate').parentNode,pw);
   pw.style.display='none';                              /* original Plan select stays in the DOM (holds the first plan) */
@@ -1330,7 +1345,7 @@ function enhance(mode){
   var lb=g('TotalFees').parentNode.querySelector('label');if(lb)lb.textContent='Total (Plans + Charges)';
   pw.insertAdjacentHTML('beforebegin','<div class="full" id="rbBox" style="border:1px solid var(--line);border-radius:10px;padding:12px">'+
     '<div class="bar" style="margin-bottom:8px"><b>Billing</b><div class="gap"><button type="button" class="btn sm" onclick="RBX.addPlan()">+ Add Plan</button><button type="button" class="btn sm k" onclick="RBX.addCharge()">+ Add Charge</button></div></div>'+
-    '<label>Membership Plans (add the same plan again for multiple terms)</label><div id="rbPlans"></div>'+
+    '<label>Membership Plans / Services (each plan has its own validity)</label><div id="rbPlans"></div>'+
     '<div class="bar" style="margin:12px 0 6px"><label style="margin:0">Additional Charges</label><button type="button" class="btn sm g" onclick="RBX.addCharge()">+ Add Charge</button></div>'+
     '<div id="rbCharges"></div>'+
     '<datalist id="rbSug">'+SUG.map(function(s){return '<option value="'+s+'">';}).join('')+'</datalist>'+
@@ -1339,10 +1354,16 @@ function enhance(mode){
 }
 
 window.RBX={
-  addPlan:function(){if(!live())return;var a=actPlans(),last=RB.plans[RB.plans.length-1],p=planBy(last&&last.name)||a[0];RB.plans.push({name:p.Name,price:n(p.Price)});planRows();sync(true);},
+  addPlan:function(){if(!live())return;var a=actPlans(),last=RB.plans[RB.plans.length-1],p=planBy(last&&last.name)||a[0],l={start:mainStart(),manual:false};fromPlan(l,p);RB.plans.push(l);planRows();sync(true);},
   addCharge:function(){if(!live())return;RB.charges.push({desc:'',amt:''});chargeRows();sync(false);},
-  pl:function(i,v){if(!live())return;var p=planBy(v);RB.plans[i].name=v;RB.plans[i].price=p?n(p.Price):0;planRows();sync(true);},
+  pl:function(i,v){if(!live())return;var p=planBy(v),l=RB.plans[i];if(p)fromPlan(l,p);planRows();sync(true);},
   pp:function(i,v){if(!live())return;RB.plans[i].price=v;sync(false);},
+  ps:function(i,v){if(!live())return;var l=RB.plans[i];l.start=v;l.manual=true;l.end=calcEnd(l);paint(i);sync(true);},
+  pd:function(i,v){if(!live())return;var l=RB.plans[i];l.dur=v;l.end=calcEnd(l);paint(i);sync(true);},
+  pu:function(i,v){if(!live())return;var l=RB.plans[i];l.unit=v;l.end=calcEnd(l);paint(i);sync(true);},
+  pe:function(i,v){if(!live())return;var l=RB.plans[i];l.end=v;
+    if(v&&l.start&&v<l.start){toast('Expiry date cannot be before the start date',1);return;}
+    calcDur(l);paint(i);sync(true);},
   cd:function(i,v){if(!live())return;RB.charges[i].desc=v;},
   ca:function(i,v){if(!live())return;RB.charges[i].amt=v;sync(false);},
   del:function(t,i){if(!live())return;
@@ -1352,14 +1373,17 @@ window.RBX={
 
 /* validate + build the breakdown text stored in the payment Notes ("Bill: ...") */
 function bill(){
-  var ch=[];
+  var ch=[],pl=[];
+  for(var k=0;k<RB.plans.length;k++){var l=RB.plans[k];
+    if(!l.start||!l.end){toast('Enter start and expiry date for plan: '+l.name,1);return null;}
+    if(l.end<l.start){toast('Expiry date is before start date for plan: '+l.name,1);return null;}
+    pl.push({name:l.name,price:n(l.price),start:l.start,expiry:l.end,duration:n(l.dur),unit:l.unit});}
   for(var i=0;i<RB.charges.length;i++){var c=RB.charges[i],d=String(c.desc||'').trim(),a=n(c.amt);
     if(!d&&!a)continue;
     if(!d){toast('Enter a description for every additional charge',1);return null;}
     if(a<=0){toast('Enter an amount for charge: '+d,1);return null;}
     ch.push({desc:d,amt:a});}
-  var pl=RB.plans.map(function(l){return {name:l.name,price:n(l.price)};});
-  var txt='Bill: '+pl.map(function(p){return p.name+' '+p.price;}).concat(ch.map(function(c){return c.desc+' '+c.amt;})).join(' + ');
+  var txt='Bill: '+pl.map(function(p){return p.name+' '+p.price+' ('+p.start+' to '+p.expiry+')';}).concat(ch.map(function(c){return c.desc+' '+c.amt;})).join(' + ');
   return {plans:pl,charges:ch,notes:txt.slice(0,500)};
 }
 /* adds the breakdown to the ONE matching API call, then restores window.call (all other calls untouched) */
