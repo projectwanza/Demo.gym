@@ -1434,5 +1434,151 @@ window.call=function(a,p,o){
 };
 })();
 </script>
+<script>
+/* ===== MEMBERSHIP BILLS + PAYMENT ALLOCATION UI (added - nothing existing is changed or removed) =====
+   Paste this whole block at the very END of Admin.html: just above the last two lines (</body> and </html>) */
+(function(){
+function wrap(o,name,after){
+  var f=o[name];if(typeof f!=='function')return;
+  o[name]=async function(){var r=await f.apply(this,arguments);try{after.apply(this,arguments);}catch(e){}return r;};
+}
+var MB={id:'',data:null,mode:'auto'};
+var r2=function(v){return Math.round(n(v)*100)/100;};
+function openBills(){return MB.data?MB.data.bills.filter(function(b){return r2(b.Pending)>0.004;}):[];}
+function totalOut(){return r2(openBills().reduce(function(s,b){return s+n(b.Pending);},0));}
+function autoPlan(amt){var left=r2(amt),m={};openBills().forEach(function(b){var v=Math.max(0,Math.min(left,n(b.Pending)));m[b.MembershipBillID]=v;left=r2(left-v);});return m;}
+
+/* ---------- Record Payment / Add Payment / Collect : outstanding bills + allocation choice ---------- */
+async function billUI(){
+  var info=document.getElementById('pinfo');if(!info)return;
+  var box=document.getElementById('mbBox');
+  if(!box){
+    MB={id:'',data:null,mode:'auto'};
+    box=document.createElement('div');box.id='mbBox';box.className='full';info.parentNode.insertBefore(box,info.nextSibling);
+    var a=document.getElementById('f_amt');if(a)a.addEventListener('input',onAmt);
+    box.addEventListener('input',function(e){
+      if(!e.target.classList.contains('mbAmt'))return;
+      var mx=n(e.target.getAttribute('data-max'));if(n(e.target.value)>mx)e.target.value=mx;if(n(e.target.value)<0)e.target.value=0;
+      updManual();
+    });
+    box.addEventListener('click',function(e){
+      var id=e.target.getAttribute&&e.target.getAttribute('data-fill');if(!id)return;
+      var inp=box.querySelector('.mbAmt[data-id="'+id+'"]'),amt=n(document.getElementById('f_amt').value),others=0;
+      [].slice.call(box.querySelectorAll('.mbAmt')).forEach(function(i){if(i!==inp)others+=n(i.value);});
+      inp.value=Math.max(0,Math.min(n(inp.getAttribute('data-max')),r2(amt-others)));updManual();
+    });
+    box.addEventListener('change',function(e){
+      if(e.target.name!=='mbMode')return;
+      MB.mode=e.target.value;cells();onAmt();
+    });
+  }
+  var id=pid();
+  if(!mem(id).MemberID){MB.id='';MB.data=null;box.innerHTML='';return;}
+  if(MB.id===id&&MB.data)return;
+  box.innerHTML='<div class="mut">Loading membership bills…</div>';
+  var d;try{d=await call('getBills',{memberId:id},{quiet:1});}catch(e){box.innerHTML='';return;}
+  if(pid()!==id||!document.getElementById('mbBox'))return;
+  MB.id=id;MB.data=d;MB.mode='auto';draw();
+}
+function draw(){
+  var box=document.getElementById('mbBox');if(!box||!MB.data)return;
+  var ob=openBills();
+  if(!ob.length){box.innerHTML='<div class="card" style="margin:0;background:#f0fdf4">No outstanding membership bill for this member – nothing to collect.</div>';return;}
+  var h='<div class="card" style="margin:0;background:#f9fafb"><b>Outstanding Membership Bills</b>'
+   +'<div class="tw" style="margin-top:8px"><table><thead><tr><th>Bill ID</th><th>Plan</th><th>Start – Expiry</th><th>Total Payable</th><th>Already Paid</th><th>Pending</th><th>This Payment</th></tr></thead><tbody>';
+  ob.forEach(function(b){
+    h+='<tr><td><b>'+esc(b.MembershipBillID)+'</b></td><td>'+esc(b.Plan)+'</td><td>'+esc(b.StartDate)+' – '+esc(b.ExpiryDate)+'</td><td>'+money(b.Payable)+'</td><td>'+money(b.Paid)+'</td><td><b style="color:var(--bad)">'+money(b.Pending)+'</b></td><td class="mbc" data-id="'+esc(b.MembershipBillID)+'" data-max="'+n(b.Pending)+'"></td></tr>';
+  });
+  h+='</tbody></table></div>'
+   +'<div style="margin:10px 0 4px;display:flex;flex-direction:column;gap:6px">'
+   +'<label style="display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:500"><input type="radio" name="mbMode" value="auto" checked style="width:auto"> Auto Allocate – Oldest Due First</label>'
+   +'<label style="display:flex;gap:8px;align-items:center;cursor:pointer;font-weight:500"><input type="radio" name="mbMode" value="manual" style="width:auto"> Manual Allocation – Select Membership Bill</label></div>'
+   +'<div id="mbNote" style="font-size:13px"></div></div>';
+  box.innerHTML=h;cells();onAmt();
+}
+function cells(){
+  var box=document.getElementById('mbBox');if(!box)return;
+  [].slice.call(box.querySelectorAll('td.mbc')).forEach(function(td){
+    var id=td.getAttribute('data-id'),mx=td.getAttribute('data-max');
+    td.innerHTML=MB.mode==='manual'
+      ?'<span class="gap" style="flex-wrap:nowrap"><input type="number" class="mbAmt" min="0" step="any" data-id="'+id+'" data-max="'+mx+'" placeholder="0" style="width:96px"><button type="button" class="btn sm g" data-fill="'+id+'" title="Fill the remaining amount">Fill</button></span>'
+      :'<b data-auto="'+id+'">–</b>';
+  });
+}
+function onAmt(){if(MB.mode==='manual')updManual();else updAuto();}
+function updAuto(){
+  var box=document.getElementById('mbBox'),note=document.getElementById('mbNote');if(!box||!note)return;
+  var amt=n(document.getElementById('f_amt').value),out=totalOut(),pl=autoPlan(amt);
+  [].slice.call(box.querySelectorAll('[data-auto]')).forEach(function(s){var v=pl[s.getAttribute('data-auto')]||0;s.textContent=v>0?money(v):'–';});
+  note.innerHTML=amt>out+0.005
+    ?'<span style="color:var(--bad)">Amount is more than the total outstanding '+money(out)+' – it cannot be recorded.</span>'
+    :'<span class="mut">Total outstanding '+money(out)+(amt>0?' · after this payment '+money(r2(out-amt)):'')+'. The payment fills the oldest bill first and continues to the next one.</span>';
+}
+function updManual(){
+  var note=document.getElementById('mbNote'),box=document.getElementById('mbBox');if(!note||!box)return;
+  var amt=n(document.getElementById('f_amt').value),tot=0;
+  [].slice.call(box.querySelectorAll('.mbAmt')).forEach(function(i){tot+=n(i.value);});tot=r2(tot);
+  var left=r2(amt-tot),ok=Math.abs(left)<0.005&&amt>0;
+  note.innerHTML='<span style="color:'+(ok?'var(--ok)':'var(--bad)')+'">Allocated '+money(tot)+' of '+money(amt)+(ok?' ✓':left>0?' · still to allocate '+money(left):' · over-allocated by '+money(-left))+'</span> <span class="mut">· total outstanding '+money(totalOut())+'</span>';
+}
+wrap(window,'payInfo',billUI);
+
+/* Save & Receipt : sends the allocation choice to the server (old behaviour is kept when the bills could not be loaded) */
+window.savePay=async function(){
+  var id=pid();if(!mem(id).MemberID)return toast('Select a valid member',1);
+  var amt=n($('#f_amt').value);if(amt<=0)return toast('Enter a valid amount',1);
+  var req={memberId:id,date:$('#f_date').value,amount:amt,mode:$('#f_mode').value,ref:$('#f_ref').value,notes:$('#f_notes').value};
+  if(MB.data&&MB.id===id){
+    if(!openBills().length)return toast('No outstanding membership bill for this member',1);
+    if(amt>totalOut()+0.005)return toast('Payment cannot be more than the total outstanding '+money(totalOut()),1);
+    if(MB.mode==='manual'){
+      var list=[].slice.call(document.querySelectorAll('#mbBox .mbAmt')).map(function(i){return {billId:i.getAttribute('data-id'),amount:n(i.value)};}).filter(function(x){return x.amount>0;});
+      var tot=r2(list.reduce(function(s,x){return s+x.amount;},0));
+      if(!list.length)return toast('Enter the amount for at least one membership bill',1);
+      if(Math.abs(tot-amt)>0.005)return toast('Allocated total '+money(tot)+' must be equal to the amount received '+money(amt),1);
+      req.allocMode='manual';req.allocations=list;
+    }else req.allocMode='auto';
+  }
+  var r=await call('addPayment',req);closeM();V[page]();toast('Payment recorded');receipt(r.paymentId);
+};
+
+/* ---------- Member profile > Membership History : one row per Membership Bill, with its own payments ---------- */
+function histHTML(d){
+  var al={};d.allocs.forEach(function(a){(al[a.MembershipBillID]=al[a.MembershipBillID]||[]).push(a);});
+  var h='<table><thead><tr><th style="width:44px"></th><th>Bill ID</th><th>Plan</th><th>Start</th><th>Expiry</th><th>Payable</th><th>Paid</th><th>Pending</th></tr></thead><tbody>';
+  d.bills.forEach(function(b,i){
+    var ps=al[b.MembershipBillID]||[],cur=i===d.bills.length-1;
+    h+='<tr style="cursor:pointer" onclick="MBH('+i+')"><td><button type="button" class="btn sm g" id="mbb'+i+'" style="padding:2px 9px;transition:transform .15s" title="Show payments">&rsaquo;</button></td>'
+      +'<td><b>'+esc(b.MembershipBillID)+'</b></td><td>'+esc(b.Plan)+(cur?' (current)':'')+' '+bd(b.Status)+'<small class="mut" style="display:block">'+ps.length+' payment(s)</small></td>'
+      +'<td>'+esc(b.StartDate)+'</td><td>'+esc(b.ExpiryDate)+'</td><td>'+money(b.Payable)+'</td><td>'+money(b.Paid)+'</td><td>'+money(b.Pending)+'</td></tr>';
+    h+='<tr id="mbd'+i+'" style="display:none"><td></td><td colspan="7" style="background:#fafafa;padding:8px 10px">'+(ps.length
+      ?'<table><thead><tr><th>Payment ID</th><th>Date</th><th>Applied to this bill</th><th>Mode</th><th></th></tr></thead><tbody>'+ps.map(function(a){
+        var p=DB.payments.find(function(x){return x.PaymentID===a.PaymentID;})||{};
+        return '<tr><td>'+esc(a.PaymentID)+'</td><td>'+esc(a.Date)+'</td><td>'+money(a.Amount)+(p.Received&&r2(p.Received)!==r2(a.Amount)?'<small class="mut" style="display:block">of '+money(p.Received)+' received</small>':'')+'</td><td>'+esc(p.Mode||'')+'</td><td><button type="button" class="btn sm g" onclick="receipt(\''+esc(a.PaymentID)+'\')">Receipt</button></td></tr>';
+      }).join('')+'</tbody></table>'
+      :'<span class="mut">No payments recorded for this membership bill.</span>')+'</td></tr>';
+  });
+  return h+'</tbody></table>';
+}
+window.MBH=function(i){var d=document.getElementById('mbd'+i),b=document.getElementById('mbb'+i);if(!d)return;var o=d.style.display==='none';d.style.display=o?'table-row':'none';b.style.transform=o?'rotate(90deg)':'';};
+wrap(window,'viewMember',async function(id){
+  var d=await call('getBills',{memberId:id},{quiet:1}),md=document.querySelector('#modalRoot .md');if(!md||!d||!d.bills||!d.bills.length)return;
+  var hh=[].slice.call(md.querySelectorAll('h3')).filter(function(h){return h.textContent.trim()==='Membership History';})[0];if(!hh)return;
+  var t=hh.nextElementSibling;if(t&&t.classList.contains('tw'))t.innerHTML=histHTML(d);
+});
+
+/* ---------- Receipt : shows which membership bill(s) the payment was applied to ---------- */
+wrap(window,'receipt',async function(id){
+  var p=DB.payments.find(function(x){return x.PaymentID===id;});if(!p)return;
+  var d=await call('getBills',{memberId:p.MemberID},{quiet:1}),al=(d&&d.allocs||[]).filter(function(a){return a.PaymentID===id;});if(!al.length)return;
+  var box=document.querySelector('#modalRoot .md > div[style*="dashed"]');if(!box||box.textContent.indexOf(id)<0||box.querySelector('.mbAlloc'))return;
+  var bl={};d.bills.forEach(function(b){bl[b.MembershipBillID]=b;});
+  box.insertAdjacentHTML('beforeend','<div class="mbAlloc" style="margin-top:12px;font-size:13px"><b>Applied to membership bill(s)</b><table style="width:100%;font-size:13px;margin-top:4px">'
+    +al.map(function(a){var b=bl[a.MembershipBillID]||{};return '<tr><td style="padding:3px 0">'+esc(a.MembershipBillID)+'<br><span style="color:#555">'+esc(b.Plan||a.Plan)+'</span></td><td style="text-align:right"><b>'+money(a.Amount)+'</b></td></tr>';}).join('')+'</table></div>');
+  var pb=[].slice.call(document.querySelectorAll('#modalRoot .md button')).filter(function(x){return (x.getAttribute('onclick')||'').indexOf('doPrint(rcpt')>=0;})[0];
+  if(pb)pb.onclick=function(){doPrint(box.outerHTML);};
+});
+})();
+</script>
 </body>
 </html>
