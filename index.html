@@ -1261,7 +1261,7 @@ var mo=new MutationObserver(function(){inject();});
 </script>
 <script>
 /* ===== MULTI-PLAN BILLING + ADDITIONAL CHARGES (added - nothing existing is changed) =====
-   Renew popup and Add New Member popup: many plans (same plan allowed again and again) + many additional charges in one bill.
+   Renew popup and Add New Member popup: many plans (same plan allowed again and again), each with its OWN editable start / expiry / validity, + many additional charges in one bill.
    The original form is built by the original code first; this block only upgrades it. If anything fails, the old form keeps working. */
 (function(){
 var LN=[],CH=[],KIND='',MAXL=20;
@@ -1272,51 +1272,68 @@ function act(){return DB.plans.filter(function(p){return p.Status!=='Inactive';}
 function planOf(nm){return DB.plans.filter(function(p){return p.Name===nm;})[0];}
 function on(){return !!document.getElementById('bl_box');}
 function chOk(c){return String(c.desc||'').trim()||n(c.amt);}
-/* same wording as the server: "Monthly x2 + Quarterly" */
+/* same wording as the server: "Monthly + Personal Training" */
 function label(){
-  var gr=[];LN.forEach(function(l){var q=Math.floor(n(l.qty)),x=gr.filter(function(y){return y.name===l.plan;})[0];if(x)x.qty+=q;else gr.push({name:l.plan,qty:q});});
+  var gr=[];LN.forEach(function(l){var x=gr.filter(function(y){return y.name===l.plan;})[0];if(x)x.qty+=1;else gr.push({name:l.plan,qty:1});});
   var t=function(x){return x.name+(x.qty>1?' x'+x.qty:'');},s=gr.map(t).join(' + ');
   return s.length>100?t(gr[0])+' + '+(gr.length-1)+' more':s;
 }
-function items(){return LN.map(function(l){return {plan:l.plan,qty:Math.floor(n(l.qty)),rate:n(l.rate)};});}
+var ISO=/^\d{4}-\d{2}-\d{2}$/;
+function items(){return LN.map(function(l){return {plan:l.plan,qty:1,rate:n(l.amt),start:l.start,expiry:l.exp,duration:n(l.dur),unit:l.unit};});}
 function charges(){return CH.filter(chOk).map(function(c){return {desc:String(c.desc||'').trim(),amount:n(c.amt)};});}
 function check(){
   if(!LN.length)return 'Add at least one membership plan';
-  for(var i=0;i<LN.length;i++){var l=LN[i],q=n(l.qty);
-    if(!planOf(l.plan))return 'Select a plan in line '+(i+1);
-    if(q<1||q>60||q!==Math.floor(q))return 'Quantity in plan line '+(i+1)+' must be a whole number from 1 to 60';
-    if(String(l.rate).trim()===''||n(l.rate)<0)return 'Enter a valid rate in plan line '+(i+1);}
+  for(var i=0;i<LN.length;i++){var l=LN[i],k='Plan line '+(i+1)+': ';
+    if(!planOf(l.plan))return k+'select a plan';
+    if(String(l.amt).trim()===''||n(l.amt)<0)return k+'enter a valid amount';
+    if(!ISO.test(l.start||''))return k+'enter a valid start date';
+    if(!ISO.test(l.exp||''))return k+'enter a valid expiry date';
+    if(l.exp<l.start)return k+'expiry date cannot be before start date';}
   for(var j=0;j<CH.length;j++){var c=CH[j];if(!chOk(c))continue;
     if(!String(c.desc||'').trim())return 'Enter a description for additional charge '+(j+1);
     if(n(c.amt)<=0)return 'Enter an amount greater than 0 for additional charge '+(j+1);}
   return '';
 }
 function totals(){
-  var pt=0,mo=0,dy=0;
-  LN.forEach(function(l){var q=Math.floor(n(l.qty)),p=planOf(l.plan);pt+=q*n(l.rate);if(p){if(p.Unit==='Months')mo+=q*n(p.Duration);else dy+=q*n(p.Duration);}});
+  var pt=0,mx='';LN.forEach(function(l){pt+=n(l.amt);if(ISO.test(l.exp||'')&&l.exp>mx)mx=l.exp;});
   var ct=0;charges().forEach(function(c){ct+=c.amount;});
-  return {pt:r2(pt),ct:r2(ct),tf:r2(pt+ct),mo:mo,dy:dy};
+  return {pt:r2(pt),ct:r2(ct),tf:r2(pt+ct),mx:mx};
 }
-/* keeps the original hidden-from-view fields in step, so the original save code works unchanged */
-function calc(src){
-  var T=totals(),P=g('Plan'),lab=label(),S=g('StartDate');
+function dd(a,b){return Math.round((Date.parse(b)-Date.parse(a))/864e5);}
+/* expiry typed by hand -> work out the duration (whole months if it fits exactly, otherwise days) */
+function durFrom(l){
+  if(!ISO.test(l.start||'')||!ISO.test(l.exp||'')||l.exp<l.start)return;
+  if(l.unit==='Months'){var a=l.start.split('-').map(Number),b=l.exp.split('-').map(Number),k=(b[0]-a[0])*12+(b[1]-a[1]);
+    for(var c=k-1;c<=k+1;c++){if(c>=0&&addDur(l.start,c,'Months')===l.exp){l.dur=c;return;}}
+    l.unit='Days';}
+  l.dur=dd(l.start,l.exp);
+}
+function expFrom(l){if(ISO.test(l.start||'')&&n(l.dur)>=0&&String(l.dur).trim()!=='')l.exp=addDur(l.start,n(l.dur),l.unit);}
+function newLine(p,start){return {plan:p.Name,amt:n(p.Price),start:start,dur:n(p.Duration),unit:p.Unit==='Months'?'Months':'Days',exp:start?addDur(start,n(p.Duration),p.Unit==='Months'?'Months':'Days'):''};}
+function put(i){var l=LN[i],q=function(k){return document.getElementById('bl_'+k+i);};
+  if(q('s'))q('s').value=l.start;if(q('e'))q('e').value=l.exp;if(q('d'))q('d').value=l.dur;if(q('u'))q('u').value=l.unit;}
+/* keeps the original fields in step, so the original save code works unchanged */
+function calc(){
+  var T=totals(),P=g('Plan'),lab=label();
   g('TotalFees').value=T.tf;
   [].slice.call(P.options).forEach(function(o){if(o.getAttribute('data-bl'))P.removeChild(o);});
   var has=[].slice.call(P.options).filter(function(o){return o.value===lab;})[0];
   if(!has){has=document.createElement('option');has.value=lab;has.textContent=lab;has.setAttribute('data-bl','1');P.appendChild(has);}
   P.value=lab;
-  if((src==='lines'||src==='StartDate')&&S.value)g('ExpiryDate').value=addDur(addDur(S.value,T.mo,'Months'),T.dy,'Days');
   var fin=r2(T.tf-n(g('Discount').value)+n(MC.carry)),paid=n(MC.paid)+n(g('Paid').value);
   g('Final').value=fin;g('Pend').value=r2(fin-paid);
   var s=document.getElementById('bl_sum');
-  if(s)s.innerHTML='Plans <b>'+money(T.pt)+'</b> &nbsp;+&nbsp; Additional charges <b>'+money(T.ct)+'</b> &nbsp;=&nbsp; Total fees <b>'+money(T.tf)+'</b>'+(T.mo||T.dy?' &nbsp;·&nbsp; Duration: <b>'+[T.mo?T.mo+' month'+(T.mo>1?'s':''):'',T.dy?T.dy+' day'+(T.dy>1?'s':''):''].filter(Boolean).join(' + ')+'</b>':'');
+  if(s)s.innerHTML='Plans <b>'+money(T.pt)+'</b> &nbsp;+&nbsp; Additional charges <b>'+money(T.ct)+'</b> &nbsp;=&nbsp; Total fees <b>'+money(T.tf)+'</b>';
 }
+/* main membership expiry = the latest plan expiry (an add-on that ends earlier never changes it). Admin can still overwrite the field by hand. */
+function syncMain(){var T=totals();if(T.mx)g('ExpiryDate').value=T.mx;}
 function plRow(l,i){
   var o=act().map(function(p){return '<option'+(p.Name===l.plan?' selected':'')+'>'+esc(p.Name)+'</option>';}).join('');
   return '<div class="bl-r"><div><small class="bl-l">Plan</small><select onchange="RB.pl('+i+',this.value)">'+o+'</select></div>'
-   +'<div><small class="bl-l">Qty</small><input type="number" min="1" max="60" step="1" value="'+esc(l.qty)+'" oninput="RB.q('+i+',this.value)"></div>'
-   +'<div><small class="bl-l">Rate (₹)</small><input type="number" min="0" step="any" value="'+esc(l.rate)+'" oninput="RB.r('+i+',this.value)"></div>'
-   +'<div><small class="bl-l">Amount</small><input id="bl_pa'+i+'" readonly value="'+r2(Math.floor(n(l.qty))*n(l.rate))+'"></div>'
+   +'<div><small class="bl-l">Amount (₹)</small><input type="number" min="0" step="any" value="'+esc(l.amt)+'" oninput="RB.am('+i+',this.value)"></div>'
+   +'<div><small class="bl-l">Start Date</small><input type="date" id="bl_s'+i+'" value="'+esc(l.start)+'" onchange="RB.st('+i+',this.value)"></div>'
+   +'<div><small class="bl-l">Expiry Date</small><input type="date" id="bl_e'+i+'" value="'+esc(l.exp)+'" onchange="RB.ex('+i+',this.value)"></div>'
+   +'<div><small class="bl-l">Validity</small><div class="bl-d"><input type="number" min="0" step="1" id="bl_d'+i+'" value="'+esc(l.dur)+'" oninput="RB.du('+i+',this.value)"><select id="bl_u'+i+'" onchange="RB.un('+i+',this.value)"><option'+(l.unit==='Months'?' selected':'')+'>Months</option><option'+(l.unit==='Days'?' selected':'')+'>Days</option></select></div></div>'
    +'<div><button type="button" class="btn sm r" title="Remove this plan" onclick="RB.rm('+i+')"'+(LN.length<2?' disabled':'')+'>&#10005;</button></div></div>';
 }
 function chRow(c,i){
@@ -1324,29 +1341,31 @@ function chRow(c,i){
    +'<div><small class="bl-l">Amount (₹)</small><input type="number" min="0" step="any" value="'+esc(c.amt)+'" oninput="RB.ca('+i+',this.value)"></div>'
    +'<div><button type="button" class="btn sm r" title="Remove this charge" onclick="RB.rmc('+i+')">&#10005;</button></div></div>';
 }
-function draw(src){
+function draw(){
   var a=document.getElementById('bl_pl'),b=document.getElementById('bl_ch');if(!a||!b)return;
   a.innerHTML=LN.map(plRow).join('');
   b.innerHTML=CH.length?CH.map(chRow).join(''):'<div class="mut" style="margin-bottom:8px;font-size:13px">No additional charges added.</div>';
   var ap=document.getElementById('bl_addp');if(ap)ap.disabled=LN.length>=MAXL;
-  calc(src||'');
+  syncMain();calc();
 }
 function css(){
   if(document.getElementById('bl_css'))return;
   var s=document.createElement('style');s.id='bl_css';
   s.textContent='.bl-box{border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:12px;background:#fafafa}.bl-box h4{margin:0 0 8px;font-size:14px}'
-   +'.bl-r{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,.7fr) minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:end;margin-bottom:8px}.bl-r.bl-c{grid-template-columns:minmax(0,2.4fr) minmax(0,1fr) auto}'
+   +'.bl-r{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,.9fr) minmax(0,1.15fr) minmax(0,1.15fr) minmax(0,1.3fr) auto;gap:8px;align-items:end;margin-bottom:8px}.bl-r.bl-c{grid-template-columns:minmax(0,2.4fr) minmax(0,1fr) auto}'
+   +'.bl-d{display:flex;gap:4px}.bl-d input{min-width:0;width:48%}.bl-d select{min-width:0;width:52%;padding-left:6px;padding-right:2px}'
    +'.bl-l{display:block;font-size:11px;color:#6b7280;margin-bottom:2px}.bl-sum{margin-top:10px;padding:8px 10px;background:#fff;border:1px dashed #d1d5db;border-radius:8px;font-size:13px}.bl-r .btn:disabled{opacity:.4;cursor:not-allowed}'
-   +'@media(max-width:560px){.bl-r{grid-template-columns:1fr 1fr}.bl-r>div:first-child{grid-column:1/-1}.bl-r.bl-c{grid-template-columns:1fr 1fr}.bl-r.bl-c>div:first-child{grid-column:1/-1}}';
+   +'@media(max-width:700px){.bl-r{grid-template-columns:1fr 1fr}.bl-r>div:first-child{grid-column:1/-1}.bl-r.bl-c{grid-template-columns:1fr 1fr}.bl-r.bl-c>div:first-child{grid-column:1/-1}}';
   document.head.appendChild(s);
 }
+var TS='';
 function enhance(kind){
   var h=document.querySelector('#modalRoot .md h3');if(!h||on())return;
   var t=h.textContent||'';if(kind==='renew'?t.indexOf('Renew')!==0:t.indexOf('Add New Member')!==0)return;
   var P=g('Plan'),F=g('TotalFees'),S=g('StartDate'),D=g('Discount'),A=g('Paid');
   if(!P||!F||!S||!D||!A||!g('Final')||!g('Pend')||!g('ExpiryDate')||!act().length)return;
-  css();KIND=kind;
-  var p0=planOf(P.value)||act()[0];LN=[{plan:p0.Name,qty:1,rate:n(p0.Price)}];CH=[];
+  css();KIND=kind;TS=S.value;
+  var p0=planOf(P.value)||act()[0];LN=[newLine(p0,S.value)];CH=[];
   var pc=P.parentNode,box=document.createElement('div');box.className='full';box.id='bl_box';
   box.innerHTML='<div class="bl-box"><h4>Membership Plans <span style="color:var(--bad,#dc2626)">*</span></h4><div id="bl_pl"></div>'
    +'<button type="button" class="btn sm k" id="bl_addp" onclick="RB.addp()">+ Add Plan</button>'
@@ -1354,34 +1373,39 @@ function enhance(kind){
    +'<button type="button" class="btn sm k" onclick="RB.addc()">+ Add Charge</button>'
    +'<datalist id="bl_dl">'+SUGG.map(function(x){return '<option value="'+esc(x)+'">';}).join('')+'</datalist><div class="bl-sum" id="bl_sum"></div></div>';
   pc.style.display='none';pc.parentNode.insertBefore(box,pc);
+  var md=document.querySelector('#modalRoot .md');if(md)md.classList.add('wide');
   F.readOnly=true;var fl=F.parentNode.querySelector('label');if(fl)fl.textContent='Total Fees (plans + charges)';
-  S.oninput=S.onchange=function(){calc('StartDate');};
-  D.oninput=D.onchange=function(){calc('');};
-  A.oninput=A.onchange=function(){calc('');};
-  draw('lines');
+  /* main Start Date = default start for the plan rows; rows that still use the old main start follow it */
+  S.oninput=S.onchange=function(){var v=S.value;LN.forEach(function(l,i){if(l.start===TS){l.start=v;expFrom(l);put(i);}});TS=v;syncMain();calc();};
+  D.oninput=D.onchange=function(){calc();};
+  A.oninput=A.onchange=function(){calc();};
+  draw();
 }
 function snap(){
-  var T=totals();return {lines:LN.map(function(l){return {plan:l.plan,qty:Math.floor(n(l.qty)),rate:n(l.rate)};}),ch:charges(),T:T,
+  return {lines:LN.map(function(l){return {plan:l.plan,amt:n(l.amt),start:l.start,exp:l.exp};}),ch:charges(),T:totals(),
    disc:n(g('Discount').value),carry:n(MC.carry),fin:n(g('Final').value),paid:n(g('Paid').value),pend:n(g('Pend').value)};
 }
 function summary(s){
   var R=function(a,b,bold){return '<tr><td style="padding:2px 0">'+a+'</td><td style="text-align:right">'+(bold?'<b>'+b+'</b>':b)+'</td></tr>';},h='';
-  s.lines.forEach(function(l){h+=R(esc(l.plan)+' &times; '+l.qty+' @ '+money(l.rate),money(l.qty*l.rate));});
+  s.lines.forEach(function(l){h+=R(esc(l.plan)+' <small class="mut">('+l.start+' → '+l.exp+')</small>',money(l.amt));});
   s.ch.forEach(function(c){h+=R(esc(c.desc),money(c.amount));});
   h+=R('Total fees',money(s.T.tf),1);if(s.disc)h+=R('Discount','- '+money(s.disc));if(s.carry)h+=R('Balance carried forward',money(s.carry));
   h+=R('Final payable',money(s.fin),1)+R('Paid now',money(s.paid))+R('Pending',money(s.pend),1);
   return '<div style="margin:10px 0;padding:10px;border:1px dashed #d1d5db;border-radius:8px;font-size:13px"><b>Bill summary</b><table style="width:100%;margin-top:6px">'+h+'</table></div>';
 }
 window.RB={
-  pl:function(i,v){var p=planOf(v);LN[i].plan=v;LN[i].rate=p?n(p.Price):0;draw('lines');},
-  q:function(i,v){LN[i].qty=v;var e=document.getElementById('bl_pa'+i);if(e)e.value=r2(Math.floor(n(v))*n(LN[i].rate));calc('lines');},
-  r:function(i,v){LN[i].rate=v;var e=document.getElementById('bl_pa'+i);if(e)e.value=r2(Math.floor(n(LN[i].qty))*n(v));calc('lines');},
-  rm:function(i){if(LN.length<2)return;LN.splice(i,1);draw('lines');},
-  addp:function(){if(LN.length>=MAXL)return;var p=planOf(LN[LN.length-1].plan)||act()[0];LN.push({plan:p.Name,qty:1,rate:n(p.Price)});draw('lines');},
-  cd:function(i,v){CH[i].desc=v;calc('');},
-  ca:function(i,v){CH[i].amt=v;calc('');},
-  rmc:function(i){CH.splice(i,1);draw('');},
-  addc:function(){if(CH.length>=MAXL)return;CH.push({desc:'',amt:''});draw('');var e=document.querySelectorAll('#bl_ch .bl-r');if(e.length){var f=e[e.length-1].querySelector('input');if(f)f.focus();}}
+  pl:function(i,v){var p=planOf(v);if(!p)return;var l=LN[i],nl=newLine(p,l.start||g('StartDate').value);LN[i]=nl;draw();},
+  am:function(i,v){LN[i].amt=v;calc();},
+  st:function(i,v){var l=LN[i];l.start=v;expFrom(l);put(i);syncMain();calc();},
+  du:function(i,v){var l=LN[i];l.dur=v;expFrom(l);put(i);syncMain();calc();},
+  un:function(i,v){var l=LN[i];l.unit=v;expFrom(l);put(i);syncMain();calc();},
+  ex:function(i,v){var l=LN[i];l.exp=v;durFrom(l);put(i);syncMain();calc();},
+  rm:function(i){if(LN.length<2)return;LN.splice(i,1);draw();},
+  addp:function(){if(LN.length>=MAXL)return;var p=planOf(LN[LN.length-1].plan)||act()[0];LN.push(newLine(p,g('StartDate').value));draw();},
+  cd:function(i,v){CH[i].desc=v;calc();},
+  ca:function(i,v){CH[i].amt=v;calc();},
+  rmc:function(i){CH.splice(i,1);draw();},
+  addc:function(){if(CH.length>=MAXL)return;CH.push({desc:'',amt:''});draw();var e=document.querySelectorAll('#bl_ch .bl-r');if(e.length){var f=e[e.length-1].querySelector('input');if(f)f.focus();}}
 };
 /* 1. upgrade the two popups AFTER the original code has built them */
 function after(name,fn){var f=window[name];if(typeof f!=='function')return;window[name]=function(){var r=f.apply(this,arguments);try{fn.apply(this,arguments);}catch(e){}return r;};}
