@@ -1398,6 +1398,7 @@ function withBill(act,b,fn){
   return Promise.resolve(r).then(function(v){done();return v;},function(e){done();throw e;});
 }
 
+window.RBBILL=function(){if(!live())return undefined;var b=bill();if(b)b.mode=RB.mode;return b;};
 var _rf=window.renewForm;
 if(typeof _rf==='function')window.renewForm=function(){RB=null;var r=_rf.apply(this,arguments);try{enhance('renew');}catch(e){}return r;};
 var _mf=window.memberForm;
@@ -1414,6 +1415,179 @@ if(typeof _sm2==='function')window.saveMember=function(id){
   var a=arguments,self=this;if(id||!live()||RB.mode!=='new')return _sm2.apply(self,a);
   var b=bill();if(!b)return;
   return withBill('saveMember',b,function(){return _sm2.apply(self,a);});
+};
+})();
+</script>
+<script>
+/* ===== BILL & RECEIPT MODULE (added - nothing existing is changed) =====
+   After a successful Renew / Add New Member (billing box used) it adds:
+   View Bill | Print Bill | Download PDF | Share Bill on WhatsApp.
+   Paste this whole block at the very END of Admin.html, just BEFORE the final </body> line (after the billing block). */
+(function(){
+var LB=null;
+function el(id){return document.getElementById(id);}
+function fm(v){v=n(v);return (v<0?'-':'')+'Rs. '+Math.abs(v).toLocaleString('en-IN');}   /* plain-text money (PDF / WhatsApp) */
+function prof(){try{return (SET&&SET.profile)||{};}catch(e){return {};}}
+function addr(){var p=prof();return [p.Address,p.City,p.State,p.Pin].filter(Boolean).join(', ');}
+function contact(){var p=prof();return [p.Mobile?'Ph: '+p.Mobile:'',p.Email,p.GST?'GST: '+p.GST:''].filter(Boolean).join('  |  ');}
+function dur(p){return p.duration?p.duration+' '+p.unit:'';}
+function stat(b,r){return b<0?'Advance':b===0?'Paid':r>0?'Partial':'Unpaid';}
+
+/* ---------- build the bill object from what was just saved ---------- */
+function mk(b,s,m,pid){
+  var ps=0,cs=0;b.plans.forEach(function(p){ps+=n(p.price);});b.charges.forEach(function(c){cs+=n(c.amt);});
+  var sub=ps+cs,pay=sub-s.disc+s.carry,bal=pay-s.paid;
+  return {no:pid?((typeof rcptNo==='function')?rcptNo(pid):pid):'',date:DB.today,
+    member:{id:m.MemberID,name:m.Name,mobile:m.Mobile,wa:m.WhatsApp},
+    plans:b.plans,charges:b.charges,planTotal:ps,chargeTotal:cs,subtotal:sub,carried:s.carry,discount:s.disc,
+    payable:pay,received:s.paid,mode:s.mode,ref:s.ref,balance:bal,status:stat(bal,s.paid)};
+}
+
+/* ---------- HTML bill (view + print) ---------- */
+function html(B){
+  var th='style="text-align:left;padding:6px;border-bottom:1px solid #999;font-size:12px"',thr='style="text-align:right;padding:6px;border-bottom:1px solid #999;font-size:12px"',
+  td='style="padding:6px;border-bottom:1px solid #e5e7eb"',tdr='style="padding:6px;border-bottom:1px solid #e5e7eb;text-align:right"';
+  var logo=''; try{if(SET&&SET.logo)logo='<img src="'+esc(SET.logo)+'" style="height:46px;margin-bottom:4px"><br>';}catch(e){}
+  var row=function(l,v,bold,color){return '<tr><td style="padding:4px 6px;color:#555">'+l+'</td><td style="padding:4px 6px;text-align:right;'+(bold?'font-weight:700;':'')+(color?'color:'+color+';':'')+'">'+v+'</td></tr>';};
+  return '<div style="font-family:Arial,sans-serif;max-width:640px;margin:auto;padding:22px;border:1px solid #bbb;color:#111;font-size:13px;background:#fff">'+
+  '<div style="text-align:center">'+logo+'<h2 style="margin:0">'+esc(GYM)+'</h2>'+(addr()?'<div style="color:#555;font-size:12px">'+esc(addr())+'</div>':'')+(contact()?'<div style="color:#555;font-size:12px">'+esc(contact())+'</div>':'')+'<div style="margin-top:8px;font-weight:700;letter-spacing:1px">BILL / RECEIPT</div></div>'+
+  '<table style="width:100%;margin:12px 0"><tr><td style="vertical-align:top"><div><span style="color:#555">Bill No:</span> <b>'+esc(B.no||'-')+'</b></div><div><span style="color:#555">Date:</span> <b>'+esc(B.date)+'</b></div></td>'+
+  '<td style="text-align:right;vertical-align:top"><div><b>'+esc(B.member.name)+'</b></div><div style="color:#555">'+esc(B.member.id)+(B.member.mobile?' · '+esc(B.member.mobile):'')+'</div></td></tr></table>'+
+  '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th '+th+'>#</th><th '+th+'>Membership Plan</th><th '+th+'>Start</th><th '+th+'>Expiry</th><th '+th+'>Validity</th><th '+thr+'>Amount</th></tr></thead><tbody>'+
+  B.plans.map(function(p,i){return '<tr><td '+td+'>'+(i+1)+'</td><td '+td+'><b>'+esc(p.name)+'</b></td><td '+td+'>'+esc(p.start)+'</td><td '+td+'>'+esc(p.expiry)+'</td><td '+td+'>'+esc(dur(p))+'</td><td '+tdr+'>'+money(p.price)+'</td></tr>';}).join('')+'</tbody></table>'+
+  (B.charges.length?'<table style="width:100%;border-collapse:collapse;margin-top:12px"><thead><tr><th '+th+'>#</th><th '+th+'>Additional Charge</th><th '+thr+'>Amount</th></tr></thead><tbody>'+
+  B.charges.map(function(c,i){return '<tr><td '+td+'>'+(i+1)+'</td><td '+td+'>'+esc(c.desc)+'</td><td '+tdr+'>'+money(c.amt)+'</td></tr>';}).join('')+'</tbody></table>':'')+'</div>'+
+  '<table style="width:290px;max-width:100%;margin:14px 0 0 auto;border-collapse:collapse">'+
+  row('Membership plans',money(B.planTotal))+row('Additional charges',money(B.chargeTotal))+row('Subtotal',money(B.subtotal))+
+  (B.carried?row('Previous balance carried forward',money(B.carried)):'')+
+  row('Discount','- '+money(B.discount))+
+  '<tr><td colspan="2" style="border-top:1px solid #999"></td></tr>'+row('Total Payable',money(B.payable),1)+
+  row('Amount Received'+(B.mode?' ('+esc(B.mode)+(B.ref?' / '+esc(B.ref):'')+')':''),money(B.received),1,'#166534')+
+  '<tr><td colspan="2" style="border-top:2px solid #111"></td></tr>'+
+  row(B.balance<0?'Advance Balance':'Outstanding Balance',money(Math.abs(B.balance)),1,B.balance>0?'#dc2626':'#166534')+
+  row('Status','<b>'+esc(B.status)+'</b>')+'</table>'+
+  '<p style="text-align:center;margin:18px 0 0;font-size:12px;color:#555">Thank you for choosing '+esc(GYM)+'! This is a computer generated bill.</p></div>';
+}
+
+/* ---------- WhatsApp text ---------- */
+function waText(B){
+  var L=['*'+GYM+'* - Bill / Receipt','Bill No: '+(B.no||'-')+'  |  Date: '+B.date,'Member: '+B.member.name+' ('+B.member.id+')','','*Membership Plans*'];
+  B.plans.forEach(function(p,i){L.push((i+1)+'. '+p.name+' - '+fm(p.price)+' ('+p.start+' to '+p.expiry+')');});
+  if(B.charges.length){L.push('','*Additional Charges*');B.charges.forEach(function(c,i){L.push((i+1)+'. '+c.desc+' - '+fm(c.amt));});}
+  L.push('','Subtotal: '+fm(B.subtotal));
+  if(B.carried)L.push('Previous balance: '+fm(B.carried));
+  L.push('Discount: -'+fm(B.discount).replace('-',''),'Total payable: '+fm(B.payable),'Amount received: '+fm(B.received)+(B.mode?' ('+B.mode+')':''),
+    '*'+(B.balance<0?'Advance balance: ':'Outstanding balance: ')+fm(Math.abs(B.balance))+'*','','Thank you! - '+GYM);
+  return L.join('\n');
+}
+
+/* ---------- PDF (hand-built, no library, works offline; text is Latin-only, Rs. is used for the rupee sign) ---------- */
+var FW=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+function pdf(B){
+  var PW=595.28,PH=841.89,MX=40,pages=[],ops,y;
+  function enc(s){return String(s==null?'':s).replace(/\u20b9/g,'Rs.').replace(/[^\x20-\x7e]/g,'?');}
+  function sw(s,sz,b){var w=0;for(var i=0;i<s.length;i++)w+=FW[s.charCodeAt(i)-32]||556;return w*sz/1000*(b?1.04:1);}
+  function fit(s,sz,b,max){s=enc(s);while(s.length>1&&sw(s,sz,b)>max)s=s.slice(0,-1);return s;}
+  function T(x,yy,s,sz,b,al){s=enc(s);var w=sw(s,sz,b);if(al==='r')x-=w;else if(al==='c')x-=w/2;
+    ops.push('BT /'+(b?'F2':'F1')+' '+sz+' Tf '+x.toFixed(2)+' '+yy.toFixed(2)+' Td ('+s.replace(/([\\()])/g,'\\$1')+') Tj ET');}
+  function LN(x1,y1,x2,y2,w){ops.push('0.6 G '+w+' w '+x1.toFixed(2)+' '+y1.toFixed(2)+' m '+x2.toFixed(2)+' '+y2.toFixed(2)+' l S');}
+  function BX(x,yy,w,h,g){ops.push(g+' g '+x.toFixed(2)+' '+yy.toFixed(2)+' '+w.toFixed(2)+' '+h.toFixed(2)+' re f 0 g');}
+  function page(){ops=[];pages.push(ops);y=PH-45;}
+  function need(h){if(y-h<50)page();}
+  var R=PW-MX;
+  page();
+  T(PW/2,y,GYM,18,1,'c');y-=16;
+  if(addr()){T(PW/2,y,fit(addr(),9,0,PW-2*MX),9,0,'c');y-=12;}
+  if(contact()){T(PW/2,y,fit(contact(),9,0,PW-2*MX),9,0,'c');y-=12;}
+  y-=6;T(PW/2,y,'BILL / RECEIPT',12,1,'c');y-=8;LN(MX,y,R,y,1);y-=18;
+  T(MX,y,'Bill No: '+(B.no||'-'),10,1);T(R,y,B.member.name,11,1,'r');y-=14;
+  T(MX,y,'Date: '+B.date,10,0);T(R,y,B.member.id+(B.member.mobile?'  '+B.member.mobile:''),10,0,'r');y-=22;
+  /* plans table */
+  BX(MX,y-5,R-MX,18,0.9);
+  T(MX+4,y,'#',9,1);T(MX+20,y,'Membership Plan',9,1);T(250,y,'Start',9,1);T(322,y,'Expiry',9,1);T(394,y,'Validity',9,1);T(R-4,y,'Amount',9,1,'r');y-=20;
+  B.plans.forEach(function(p,i){need(20);
+    T(MX+4,y,String(i+1),10,0);T(MX+20,y,fit(p.name,10,1,215),10,1);T(250,y,p.start,10,0);T(322,y,p.expiry,10,0);T(394,y,fit(dur(p),10,0,70),10,0);T(R-4,y,fm(p.price),10,0,'r');
+    y-=6;LN(MX,y,R,y,0.4);y-=14;});
+  if(B.charges.length){y-=6;need(40);
+    BX(MX,y-5,R-MX,18,0.9);T(MX+4,y,'#',9,1);T(MX+20,y,'Additional Charge',9,1);T(R-4,y,'Amount',9,1,'r');y-=20;
+    B.charges.forEach(function(c,i){need(20);T(MX+4,y,String(i+1),10,0);T(MX+20,y,fit(c.desc,10,0,340),10,0);T(R-4,y,fm(c.amt),10,0,'r');y-=6;LN(MX,y,R,y,0.4);y-=14;});}
+  /* summary */
+  need(190);y-=8;var LX=345;
+  function S(l,v,b,sz){T(LX,y,l,sz||10,b);T(R-4,y,v,sz||10,b,'r');y-=15;}
+  S('Membership plans',fm(B.planTotal));S('Additional charges',fm(B.chargeTotal));S('Subtotal',fm(B.subtotal));
+  if(B.carried)S('Previous balance',fm(B.carried));
+  S('Discount','- '+fm(B.discount).replace('-',''));
+  LN(LX,y+9,R,y+9,0.8);y-=2;S('Total Payable',fm(B.payable),1,11);
+  S('Amount Received'+(B.mode?' ('+B.mode+')':''),fm(B.received),1);
+  if(B.ref){T(LX,y+3,fit('Ref: '+B.ref,8,0,R-LX),8,0);y-=10;}
+  LN(LX,y+9,R,y+9,1.5);y-=4;
+  BX(LX-6,y-7,R-LX+10,22,0.93);S(B.balance<0?'Advance Balance':'Outstanding Balance',fm(Math.abs(B.balance)),1,12);
+  S('Status',B.status,1);
+  y-=16;T(PW/2,Math.max(y,60),'Thank you for choosing '+GYM+'! This is a computer generated bill.',9,0,'c');
+  /* assemble */
+  var objs=[],add=function(s){objs.push(s);return objs.length;};
+  add('<< /Type /Catalog /Pages 2 0 R >>');
+  var kids=pages.map(function(_,i){return (5+2*i)+' 0 R';}).join(' ');
+  add('<< /Type /Pages /Kids ['+kids+'] /Count '+pages.length+' >>');
+  add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
+  add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
+  pages.forEach(function(o,i){var c=o.join('\n');
+    add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+PW+' '+PH+'] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents '+(6+2*i)+' 0 R >>');
+    add('<< /Length '+c.length+' >>\nstream\n'+c+'\nendstream');});
+  var out='%PDF-1.4\n',off=[];
+  objs.forEach(function(o,i){off.push(out.length);out+=(i+1)+' 0 obj\n'+o+'\nendobj\n';});
+  var xr=out.length;out+='xref\n0 '+(objs.length+1)+'\n0000000000 65535 f \n'+off.map(function(o){return String(o).padStart(10,'0')+' 00000 n \n';}).join('')+
+    'trailer\n<< /Size '+(objs.length+1)+' /Root 1 0 R >>\nstartxref\n'+xr+'\n%%EOF';
+  var u=new Uint8Array(out.length);for(var i=0;i<out.length;i++)u[i]=out.charCodeAt(i)&255;
+  return new Blob([u],{type:'application/pdf'});
+}
+
+/* ---------- actions ---------- */
+function bar(){return '<div class="gap" id="bxBar" style="margin-top:14px"><button type="button" class="btn sm" onclick="BX.view()">👁 View Bill</button><button type="button" class="btn sm k" onclick="BX.print()">🖨 Print Bill</button><button type="button" class="btn sm" style="background:#2563eb" onclick="BX.pdf()">⬇ Download PDF</button><button type="button" class="btn sm w" onclick="BX.wa()">Share Bill on WhatsApp</button></div>';}
+window.BX={
+  last:function(){return LB;},
+  view:function(){if(!LB)return;modal(html(LB)+'<div class="gap end"><button type="button" class="btn g" onclick="closeM()">Close</button><button type="button" class="btn k" onclick="BX.print()">🖨 Print Bill</button><button type="button" class="btn" style="background:#2563eb" onclick="BX.pdf()">⬇ Download PDF</button><button type="button" class="btn w" onclick="BX.wa()">Share Bill on WhatsApp</button></div>',true);},
+  print:function(){if(LB)doPrint(html(LB));},
+  pdf:function(){if(!LB)return;
+    try{var b=pdf(LB),u=URL.createObjectURL(b),a=document.createElement('a'),nm='Bill_'+String(LB.no||LB.member.id).replace(/[^\w.-]+/g,'_')+'_'+LB.date+'.pdf';
+      a.href=u;a.download=nm;document.body.appendChild(a);a.click();setTimeout(function(){a.remove();URL.revokeObjectURL(u);},4000);toast('PDF downloaded');}
+    catch(e){toast('Could not create the PDF - use Print Bill and choose "Save as PDF"',1);}},
+  wa:function(){if(!LB)return;var num=String(LB.member.wa||LB.member.mobile||'').replace(/\D/g,'');if(num.length===10)num=CC+num;
+    var SL=String.fromCharCode(47);window.open('https:'+SL+SL+'wa.me/'+num+'?text='+encodeURIComponent(waText(LB)),'_blank');}
+};
+window.BX._pdf=pdf;window.BX._wa=waText;window.BX._html=html;
+
+/* ---------- hooks: Renew + Add New Member (only when the billing box was used) ---------- */
+function snap(){var v=function(k){var e=el('f_'+k);return e?e.value:'';};
+  return {disc:n(v('Discount')),paid:n(v('Paid')),mode:v('Mode'),ref:String(v('Reference')||'').trim(),carry:(typeof MC==='object'&&MC)?n(MC.carry):0,mobile:v('Mobile')};}
+
+var _sr3=window.saveRenew;
+if(typeof _sr3==='function')window.saveRenew=async function(id){
+  var b=typeof window.RBBILL==='function'?window.RBBILL():undefined;
+  if(b===null)return;                                   /* invalid input - message already shown */
+  if(!b||b.mode!=='renew')return _sr3.apply(this,arguments);
+  var s=snap(),before=DB.payments.length,r=await _sr3.apply(this,arguments);
+  if(el('rbBox')||!DB.payments)return r;                /* form still open = nothing was saved */
+  try{var m=mem(id),ps=DB.payments.filter(function(x){return x.MemberID===id;}),pid=DB.payments.length>before&&ps.length?ps[ps.length-1].PaymentID:'';
+    LB=mk(b,s,m,pid);
+    var md=document.querySelector('#modalRoot .md'),end=md&&md.querySelector(':scope > .gap.end');
+    if(md){if(end)end.insertAdjacentHTML('beforebegin',bar());else md.insertAdjacentHTML('beforeend',bar());}
+  }catch(e){}
+  return r;
+};
+var _sm3=window.saveMember;
+if(typeof _sm3==='function')window.saveMember=async function(id){
+  var b=typeof window.RBBILL==='function'?window.RBBILL():undefined;
+  if(b===null)return;
+  if(id||!b||b.mode!=='new')return _sm3.apply(this,arguments);
+  var s=snap(),cnt=DB.members.length,r=await _sm3.apply(this,arguments);
+  if(el('rbBox')||DB.members.length<=cnt)return r;      /* not saved */
+  try{var m=DB.members.filter(function(x){return String(x.Mobile)===String(s.mobile);}).pop();if(!m)return r;
+    var ps=DB.payments.filter(function(x){return x.MemberID===m.MemberID;}),pid=s.paid>0&&ps.length?ps[ps.length-1].PaymentID:'';
+    LB=mk(b,s,m,pid);
+    modal('<h3>✅ Member saved</h3><p><b>'+esc(m.Name)+'</b> ('+esc(m.MemberID)+') is valid until <b>'+esc(m.ExpiryDate)+'</b>.</p>'+bar()+'<div class="gap end"><button type="button" class="btn g" onclick="closeM()">Close</button></div>');
+  }catch(e){}
+  return r;
 };
 })();
 </script>
