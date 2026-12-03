@@ -207,7 +207,7 @@ function memberForm(id){
 function memCalc(src){const g=k=>$('#f_'+k);
   if(src==='Plan'||src==='StartDate'){const p=DB.plans.find(x=>x.Name===g('Plan').value);if(p){if(src==='Plan')g('TotalFees').value=p.Price;if(g('StartDate').value)g('ExpiryDate').value=addDur(g('StartDate').value,n(p.Duration),p.Unit);}}
   const fin=n(g('TotalFees').value)-n(g('Discount').value)+n(MC.carry),paid=n(MC.paid)+(g('Paid')?n(g('Paid').value):0);g('Final').value=fin;g('Pend').value=fin-paid;}
-function pickPhoto(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{const im=new Image();im.onload=()=>{const s=Math.min(1,200/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);PH=c.toDataURL('image/jpeg',.6);$('#pv').src=PH;$('#pv').style.display='block';};im.src=e.target.result;};r.readAsDataURL(f);}
+function pickPhoto(inp){const f=inp.files[0];if(!f)return;const r=new FileReader();r.onload=e=>{const im=new Image();im.onload=()=>{const s=Math.min(1,320/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);PH=c.toDataURL('image/jpeg',.6);$('#pv').src=PH;$('#pv').style.display='block';};im.src=e.target.result;};r.readAsDataURL(f);}
 async function saveMember(id){const o=val(MF);if(!o)return;if(id)o.MemberID=id;if(PH)o.Photo=PH;await call('saveMember',{m:o});closeM();V[page]();toast('Member saved');}
 function delMember(id){ask(`Delete <b>${esc(mem(id).Name)}</b> (${id})? Payment records are kept for accounting.`,async()=>{await call('deleteMember',{id});V[page]();toast('Member deleted');});}
 async function viewMember(id){
@@ -434,9 +434,9 @@ function delUser(un){ask('Delete user <b>'+esc(un)+'</b>? They will no longer be
 function tFin(){var f=SET.financial,sa=isSA(),d=!sa,y=+f.FYStartYear,fy=function(x){return 'April '+x+' – March '+(x+1);};
   $('#gmTab').innerHTML='<div class="card"><h3>💰 General Financial Configuration</h3><div class="grid">'+
   F('f_cur','Currency','INR (₹)',{sel:['INR (₹)'],dis:1})+F('f_fy','Financial Year',fy(y),{sel:[y-1,y,y+1].map(fy),dis:d})+
-  F('f_rp','Receipt Number Prefix',f.ReceiptPrefix,{dis:d,hint:'Receipts show e.g. '+esc(f.ReceiptPrefix)+'00012'})+F('f_ip','Invoice Number Prefix',f.InvoicePrefix,{dis:d})+'</div>'+
+  F('f_rp','Receipt Number Prefix',f.ReceiptPrefix,{dis:d,hint:'Receipts show e.g. '+esc(f.ReceiptPrefix)+'00012'})+F('f_ip','Invoice Number Prefix',f.InvoicePrefix,{dis:d})+F('f_mp','Member ID Prefix (letters only)',f.MemberPrefix||'GYM',{dis:d,hint:'New members get IDs like '+esc(f.MemberPrefix||'GYM')+'-0049. Existing IDs do not change.'})+'</div>'+
   (sa?'<div class="gap end"><button class="btn" onclick="GM.saveFin()">Save Financial Settings</button></div>':'<p class="mut">Critical setting – only the Super Admin can modify.</p>')+'</div>';}
-async function saveFin(){SET=await call('saveSettings',{section:'financial',data:{FYStartYear:parseInt(gv('f_fy').replace('April ','')),ReceiptPrefix:gv('f_rp'),InvoicePrefix:gv('f_ip')}});toast('Financial settings saved');draw();}
+async function saveFin(){SET=await call('saveSettings',{section:'financial',data:{FYStartYear:parseInt(gv('f_fy').replace('April ','')),ReceiptPrefix:gv('f_rp'),InvoicePrefix:gv('f_ip'),MemberPrefix:gv('f_mp')}});toast('Financial settings saved');draw();}
 
 function tAcct(){$('#gmTab').innerHTML='<div class="card"><h3>👤 My Account</h3><p><b>'+esc(ME.FullName)+'</b> · '+esc(ME.Username)+' · '+bd(ME.Role)+'</p><div class="grid">'+
   F('c_old','Current Password','',{t:'password'})+F('c_new','New Password','',{t:'password',hint:'minimum 6 characters'})+F('c_new2','Confirm New Password','',{t:'password'})+'</div><div class="gap end"><button class="btn" onclick="GM.chgPw()">Change Password</button><button class="btn g" onclick="GM.logout()">⎋ Logout</button></div></div>';}
@@ -451,7 +451,7 @@ function attCard(){var A=SET&&SET.attendance;if(!A||!can('attendance','edit')||(
   $('#view').insertAdjacentHTML('afterbegin','<div class="card" id="gmCI"><h3>🚪 Quick Check-In / Check-Out</h3><div class="gap"><div><label>Method</label><select id="ci_m" onchange="GM.ciPh()">'+['Member ID','Mobile Number','Search by Name'].map(function(x){return '<option '+(x===A.Method?'selected':'')+'>'+x+'</option>';}).join('')+'</select></div><div style="flex:1;min-width:220px"><label id="ci_l"></label><input id="ci_q" style="width:100%" list="ci_dl" onkeydown="if(event.key===\'Enter\')GM.ci(\'in\')"><datalist id="ci_dl">'+dl+'</datalist></div>'+
   (A.CheckInEnabled==='Yes'?'<button class="btn w" onclick="GM.ci(\'in\')">Check-In</button>':'')+(A.CheckOutEnabled==='Yes'?'<button class="btn k" onclick="GM.ci(\'out\')">Check-Out</button>':'')+'</div><p class="mut" style="margin:8px 0">Attendance window: '+A.StartTime+' – '+A.EndTime+' · Duplicate check-in '+(A.PreventDuplicate==='Yes'?'blocked':'allowed')+' · Expired members '+(A.AllowExpired==='Yes'?'allowed':'blocked')+'</p><div id="ci_log" class="tw"></div></div>');
   ciPh();ciLog();}
-function ciPh(){var m=gid('ci_m').value,q=gid('ci_q');gid('ci_l').textContent=m==='Mobile Number'?'Mobile number':m==='Member ID'?'Member ID (e.g. GYM-0001)':'Member name or ID';if(m==='Mobile Number')q.removeAttribute('list');else q.setAttribute('list','ci_dl');}
+function ciPh(){var m=gid('ci_m').value,q=gid('ci_q');gid('ci_l').textContent=m==='Mobile Number'?'Mobile number':m==='Member ID'?'Member ID (e.g. '+((SET&&SET.financial&&SET.financial.MemberPrefix)||'GYM')+'-0001)':'Member name or ID';if(m==='Mobile Number')q.removeAttribute('list');else q.setAttribute('list','ci_dl');}
 async function ciLog(){if(!gid('ci_log'))return;var L=await call('attLog',{date:DB.today},{quiet:1});
   gid('ci_log').innerHTML='<h3 style="margin:8px 0">Today\'s check-ins ('+L.length+')</h3>'+tbl([['Member',function(x){return '<b>'+esc(x.MemberName)+'</b><small>'+x.MemberID+'</small>';}],['In',function(x){return esc(x.CheckIn||'-');}],['Out',function(x){return esc(x.CheckOut||'-');}]],L.slice().reverse());}
 async function ci(kind){var r=await call(kind==='in'?'checkIn':'checkOut',{query:gid('ci_q').value,method:gid('ci_m').value},{quiet:1});
@@ -795,6 +795,468 @@ window.XL={list:list,form:form,save:save,view:view,remark:remark,wa:wl,del:del,c
 /* menu item directly below Members */
 var mi=NAV.findIndex(function(x){return x[0]==='members';});
 NAV.splice(mi>=0?mi+1:NAV.length,0,['leads','Leads','🎯']);
+})();
+</script>
+<script>
+/* ===== PAYMENT RECEIPT EDIT (added - nothing existing is changed) =====
+   Paste this whole block at the very END of Admin.html: just above the last two lines (the closing body tag and the closing html tag) */
+function payEd(){return typeof gmCan==='function'?gmCan('payments','edit'):true;}
+function editPay(id){
+  var p=DB.payments.find(function(x){return x.PaymentID===id;});if(!p)return;
+  var modes=MODES.slice();if(modes.indexOf(p.Mode)<0)modes.push(p.Mode);
+  modal('<h3>Edit Receipt '+esc(id)+'</h3><p class="mut">'+esc(p.MemberName)+' ('+esc(p.MemberID)+') · '+esc(p.Plan)+' · Payable '+money(p.Payable)+'</p><div class="grid">'+
+  '<div><label>Payment Date *</label><input type="date" id="ep_date" value="'+esc(p.Date)+'"></div>'+
+  '<div><label>Amount Received *</label><input type="number" min="0" step="any" id="ep_amt" value="'+esc(p.Received)+'"></div>'+
+  '<div><label>Payment Mode</label><select id="ep_mode">'+modes.map(function(x){return '<option'+(x===p.Mode?' selected':'')+'>'+esc(x)+'</option>';}).join('')+'</select></div>'+
+  '<div><label>Transaction Reference</label><input id="ep_ref" value="'+esc(p.Reference)+'"></div>'+
+  '<div class="full"><label>Notes</label><input id="ep_notes" value="'+esc(p.Notes)+'"></div></div>'+
+  '<p class="mut">Amount badalne par member ka Paid / Pending aur is membership ke saare receipts ka balance apne aap theek ho jata hai. Purani (renew se pehle ki) receipt ka amount nahi badal sakte, baaki sab badal sakte hain.</p>'+
+  '<div class="gap end"><button class="btn g" onclick="receipt(\''+id+'\')">Cancel</button><button class="btn" onclick="savePayEdit(\''+id+'\')">Save Changes</button></div>');
+}
+async function savePayEdit(id){
+  var d=document.getElementById('ep_date').value,a=n(document.getElementById('ep_amt').value);
+  if(!d)return toast('Payment date is required',1);
+  if(a<=0)return toast('Enter a valid amount',1);
+  await call('editPayment',{id:id,date:d,amount:a,mode:document.getElementById('ep_mode').value,ref:document.getElementById('ep_ref').value,notes:document.getElementById('ep_notes').value});
+  toast('Receipt updated');receipt(id);V[page]();
+}
+</script>
+<script>
+/* ===== Photo zoom + camera button + At-risk members (added; nothing existing is changed) ===== */
+(function(){
+function wrap(o,name,after){
+  var f=o[name];if(typeof f!=='function')return;
+  o[name]=async function(){var r=await f.apply(this,arguments);try{after.apply(this,arguments);}catch(e){}return r;};
+}
+/* 1. Profile photo: click to enlarge */
+function zoom(src){
+  var o=document.createElement('div');
+  o.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:99999;display:grid;place-items:center;padding:16px;cursor:zoom-out';
+  o.innerHTML='<img src="'+src+'" style="max-width:92vw;max-height:86vh;border-radius:12px;box-shadow:0 10px 40px #000"><div style="position:fixed;top:12px;right:18px;color:#fff;font-size:30px;line-height:1">&times;</div>';
+  var onKey=function(e){if(e.key==='Escape')close();};
+  var close=function(){o.remove();document.removeEventListener('keydown',onKey);};
+  o.onclick=close;document.addEventListener('keydown',onKey);document.body.appendChild(o);
+}
+function avatarZoom(){
+  var img=document.querySelector('#modalRoot .md .av img');if(!img)return;
+  img.style.cursor='zoom-in';img.title='Click to enlarge';img.onclick=function(){zoom(img.src);};
+}
+wrap(window,'viewMember',avatarZoom);
+/* 2. Member form: Take photo (camera) + Choose from gallery */
+function photoButtons(){
+  var inp=document.querySelector('#modalRoot input[type=file][onchange*="pickPhoto"]');
+  if(!inp||inp.getAttribute('data-up'))return;inp.setAttribute('data-up','1');
+  var cam=document.createElement('input');cam.type='file';cam.accept='image/*';cam.setAttribute('capture','user');cam.style.display='none';
+  cam.onchange=function(){pickPhoto(cam);};
+  inp.style.display='none';
+  var w=document.createElement('div');w.className='gap';w.style.marginTop='4px';
+  w.innerHTML='<button type="button" class="btn sm k" data-b="cam">&#128247; Take photo</button><button type="button" class="btn sm g" data-b="gal">&#128444; Choose from gallery</button>';
+  inp.parentNode.insertBefore(w,inp);inp.parentNode.appendChild(cam);
+  w.querySelector('[data-b=cam]').onclick=function(){cam.click();};
+  w.querySelector('[data-b=gal]').onclick=function(){inp.click();};
+}
+wrap(window,'memberForm',photoButtons);
+/* 3. Dashboard: At-risk members (active, not visited for 7+ days) */
+function visitTxt(r){return (r.never?'No visit since joining':'Last visit '+r.last)+' · '+r.days+' days ago';}
+function openWA(id,days){
+  var m=mem(id);if(!m)return;
+  var num=String(m.WhatsApp||m.Mobile||'').replace(/\D/g,'');if(num.length===10)num=CC+num;
+  var msg='Hello '+m.Name+', we miss you at '+GYM+'! It has been '+days+' days since your last workout. Your membership is valid till '+m.ExpiryDate+'. Come back and keep going \uD83D\uDCAA';
+  var SL=String.fromCharCode(47);window.open('https:'+SL+SL+'wa.me'+SL+num+'?text='+encodeURIComponent(msg),'_blank');
+}
+function allRisk(){
+  var list=DB.dash.atRisk||[];
+  modal('<h3>At-risk members ('+list.length+')</h3>'+tbl([['Member',function(r){var m=mem(r.id)||{};return '<b>'+esc(m.Name)+'</b><small>'+r.id+' · '+esc(m.Mobile)+'</small>';}],['Plan',function(r){return esc((mem(r.id)||{}).Plan);}],['Expiry',function(r){return (mem(r.id)||{}).ExpiryDate;}],['Last visit',function(r){return r.never?'Never':r.last;}],['Days',function(r){return r.days;}],['',function(r){return '<button class="btn sm w" onclick="AR.wa(\''+r.id+'\','+r.days+')">WhatsApp</button>';}]],list)+'<div class="gap end"><button class="btn g" onclick="closeM()">Close</button></div>',true);
+}
+window.AR={wa:openWA,all:allRisk};
+function riskCard(){
+  var d=DB&&DB.dash;if(!d||!d.atRisk)return;
+  var cols=document.querySelector('#view .cols');if(!cols||document.getElementById('atRiskCard'))return;
+  var list=d.atRisk,h='<h3>&#9888;&#65039; At-risk members &middot; not visited 7+ days ('+list.length+')</h3>';
+  h+=list.slice(0,6).map(function(r){var m=mem(r.id);if(!m)return '';
+    return '<div class="li"><span><b>'+esc(m.Name)+'</b><small>'+visitTxt(r)+'</small></span><span class="gap"><button class="btn sm w" onclick="AR.wa(\''+r.id+'\','+r.days+')">WhatsApp</button></span></div>';}).join('')||'<div class="mut">Everyone is visiting regularly &#127881;</div>';
+  if(list.length>6)h+='<div style="margin-top:8px"><a href="#" onclick="AR.all();return false">View all &rarr;</a></div>';
+  var c=document.createElement('div');c.className='card';c.id='atRiskCard';c.innerHTML=h;cols.appendChild(c);
+}
+wrap(V,'dashboard',riskCard);
+})();
+</script>
+<script>
+/* ===== Attendance filters + times, Membership history with payments, Birthdays (added; nothing existing is changed) ===== */
+(function(){
+function wrap(o,name,after){
+  var f=o[name];if(typeof f!=='function')return;
+  o[name]=async function(){var r=await f.apply(this,arguments);try{after.apply(this,arguments);}catch(e){}return r;};
+}
+var MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+/* ---------- 1+2. Attendance: clickable Present / Absent / Leave / Unmarked + optional check-in/out time ---------- */
+var AFIL='',ATL=[],SHOWT=false;
+try{SHOWT=localStorage.getItem('att_times')==='1';}catch(e){}
+window.loadAtt=async function(){
+  ATT=await call('attDay',{date:ATTD},{quiet:1});
+  try{ATL=await call('attLog',{date:ATTD},{quiet:1});}catch(e){ATL=[];}
+  attList();
+};
+window.attList=function(){
+  var qe=document.getElementById('aq');if(!qe)return;
+  var q=qe.value.toLowerCase(),act=DB.members.filter(function(m){return m.MStatus!=='Inactive';}),st={},lg={};
+  ATT.forEach(function(a){st[a.MemberID]=a.Status;});ATL.forEach(function(l){lg[l.MemberID]=l;});
+  var cnt=function(s){return ATT.filter(function(a){return a.Status===s;}).length;};
+  var un=act.filter(function(m){return !st[m.MemberID];}).length;
+  var chip=function(k,n){var on=AFIL===k;
+    return '<span onclick="AF(\''+k+'\')" title="Click to filter" style="cursor:pointer;display:inline-flex;gap:6px;align-items:center;padding:3px 9px;border-radius:999px;border:2px solid '+(on?'var(--acc)':'transparent')+';background:'+(on?'#fff7ed':'transparent')+'">'+(k==='Unmarked'?'<span class="mut">Unmarked</span>':bd(k))+'<b>'+n+'</b></span>';};
+  document.getElementById('achips').innerHTML=chip('Present',cnt('Present'))+chip('Absent',cnt('Absent'))+chip('Leave',cnt('Leave'))+chip('Unmarked',un)
+    +(AFIL?'<a href="#" onclick="AF(\'\');return false" style="margin-left:4px">Show all &#10005;</a>':'')
+    +'<label style="margin-left:auto;font-size:13px;cursor:pointer"><input type="checkbox" style="width:auto" '+(SHOWT?'checked':'')+' onchange="AT(this.checked)"> Show check-in / out time</label>';
+  var list=act.filter(function(m){
+    if(q&&(m.Name+m.Mobile+m.MemberID).toLowerCase().indexOf(q)<0)return false;
+    var s=st[m.MemberID]||'';if(AFIL==='Unmarked')return !s;if(AFIL)return s===AFIL;return true;});
+  document.getElementById('alist').innerHTML=list.map(function(m){
+    var cur=st[m.MemberID],l=lg[m.MemberID],tm='';
+    if(SHOWT&&cur==='Present')tm=(l&&(l.CheckIn||l.CheckOut))?'<small style="display:block">IN '+esc(l.CheckIn||'-')+' &middot; OUT '+esc(l.CheckOut||'-')+'</small>':'<small class="mut" style="display:block">Time not recorded</small>';
+    return '<div class="li"><span><b>'+esc(m.Name)+'</b><small>'+m.MemberID+' &middot; '+bd(m.MStatus)+'</small>'+tm+'</span><span class="gap">'
+      +[['Present','w'],['Absent','r'],['Leave','k']].map(function(s){return '<button class="btn sm '+(cur===s[0]?s[1]:'g')+'" onclick="mark(\''+m.MemberID+'\',\''+s[0]+'\')">'+s[0]+'</button>';}).join('')+'</span></div>';
+  }).join('')||'<div class="mut">No members</div>';
+};
+window.AF=function(k){AFIL=(AFIL===k?'':k);attList();};
+window.AT=function(on){SHOWT=!!on;try{localStorage.setItem('att_times',on?'1':'0');}catch(e){}attList();};
+/* ---------- 3. Member profile: Payment History removed; payments now sit inside each Membership History row ---------- */
+function histTable(id){
+  var m=mem(id),terms=DB.history.filter(function(h){return h.MemberID===id;}).map(function(h){return {Plan:h.Plan,S:h.StartDate,E:h.ExpiryDate,Pb:h.Payable,Pd:h.Paid,Pn:h.Pending,cur:0,pays:[]};});
+  terms.push({Plan:m.Plan,S:m.StartDate,E:m.ExpiryDate,Pb:m.Payable,Pd:m.Paid,Pn:m.Pending,cur:1,pays:[]});
+  terms.sort(function(a,b){return a.S<b.S?-1:a.S>b.S?1:a.cur-b.cur;});
+  DB.payments.filter(function(p){return p.MemberID===id;}).sort(function(a,b){return a.Date<b.Date?-1:a.Date>b.Date?1:(a.PaymentID<b.PaymentID?-1:1);})
+    .forEach(function(p){var k=0;terms.forEach(function(t,i){if(p.Date>=t.S)k=i;});terms[k].pays.push(p);});
+  var h='<table><thead><tr><th style="width:44px"></th><th>Plan</th><th>Start</th><th>Expiry</th><th>Payable</th><th>Paid</th><th>Pending</th></tr></thead><tbody>';
+  terms.forEach(function(t,i){
+    h+='<tr style="cursor:pointer" onclick="MH('+i+')"><td><button type="button" class="btn sm g" id="mhb'+i+'" style="padding:2px 9px;transition:transform .15s" title="Show payments">&rsaquo;</button></td><td>'+esc(t.Plan)+(t.cur?' (current)':'')+'<small class="mut" style="display:block">'+t.pays.length+' payment(s)</small></td><td>'+t.S+'</td><td>'+t.E+'</td><td>'+money(t.Pb)+'</td><td>'+money(t.Pd)+'</td><td>'+money(t.Pn)+'</td></tr>';
+    h+='<tr id="mhd'+i+'" style="display:none"><td></td><td colspan="6" style="background:#fafafa;padding:8px 10px">'+(t.pays.length
+      ?'<table><thead><tr><th>ID</th><th>Date</th><th>Received</th><th>Mode</th><th>Balance</th><th>Status</th><th></th></tr></thead><tbody>'+t.pays.map(function(p){return '<tr><td>'+p.PaymentID+'</td><td>'+p.Date+'</td><td>'+money(p.Received)+'</td><td>'+esc(p.Mode)+'</td><td>'+money(p.Balance)+'</td><td>'+bd(p.Status)+'</td><td><button type="button" class="btn sm g" onclick="receipt(\''+p.PaymentID+'\')">Receipt</button></td></tr>';}).join('')+'</tbody></table>'
+      :'<span class="mut">No payments recorded for this membership.</span>')+'</td></tr>';
+  });
+  return h+'</tbody></table>';
+}
+window.MH=function(i){var d=document.getElementById('mhd'+i),b=document.getElementById('mhb'+i);if(!d)return;var o=d.style.display==='none';d.style.display=o?'table-row':'none';b.style.transform=o?'rotate(90deg)':'';};
+function profileTweaks(id){
+  var md=document.querySelector('#modalRoot .md');if(!md)return;
+  Array.prototype.slice.call(md.querySelectorAll('h3')).forEach(function(h){
+    var t=h.textContent.trim(),n=h.nextElementSibling;
+    if(t==='Payment History'){if(n&&n.classList.contains('tw'))n.remove();h.remove();}
+    else if(t==='Membership History'){if(n&&n.classList.contains('tw'))n.innerHTML=histTable(id);}
+  });
+}
+wrap(window,'viewMember',profileTweaks);
+/* ---------- 4. Dashboard: Birthdays card (Today / 7 days / 30 days) ---------- */
+var BR=7;
+function bdayList(range){
+  var t=DB.today.split('-').map(Number),out=[];
+  var dd=function(a,b){return Math.round((Date.UTC(b[0],b[1]-1,b[2])-Date.UTC(a[0],a[1]-1,a[2]))/864e5);};
+  DB.members.forEach(function(m){
+    if(!m.DOB||m.MStatus==='Inactive')return;
+    var p=String(m.DOB).split('-').map(Number);if(p.length<3||!p[1]||!p[2])return;
+    var nb=[t[0],p[1],p[2]],d=dd(t,nb);if(d<0){nb=[t[0]+1,p[1],p[2]];d=dd(t,nb);}
+    var age=nb[0]-p[0];
+    if(d<=range)out.push({id:m.MemberID,d:d,age:(age>0&&age<100)?age:0,txt:MON[p[1]-1]+' '+p[2]});
+  });
+  return out.sort(function(a,b){return a.d-b.d;});
+}
+function when(r){return (r.d===0?'Today &#127881;':r.d===1?'Tomorrow':'in '+r.d+' days')+' &middot; '+r.txt+(r.age?' &middot; turns '+r.age:'');}
+window.BDW=function(id){
+  var m=mem(id);if(!m)return;
+  var num=String(m.WhatsApp||m.Mobile||'').replace(/\D/g,'');if(num.length===10)num=CC+num;
+  var msg='Happy Birthday '+m.Name+'! \uD83C\uDF82 Wishing you a healthy and happy year ahead from all of us at '+GYM+'. Keep training strong! \uD83D\uDCAA';
+  var SL=String.fromCharCode(47);window.open('https:'+SL+SL+'wa.me'+SL+num+'?text='+encodeURIComponent(msg),'_blank');
+};
+function bdayInner(){
+  var L=bdayList(BR),tabs=[[0,'Today'],[7,'Next 7 days'],[30,'Next 30 days']];
+  var h='<h3>&#127874; Birthdays ('+L.length+')</h3><div class="gap" style="margin-bottom:8px">'+tabs.map(function(x){return '<button type="button" class="btn sm '+(BR===x[0]?'':'g')+'" onclick="BD('+x[0]+')">'+x[1]+'</button>';}).join('')+'</div>';
+  h+=L.slice(0,6).map(function(r){var m=mem(r.id);
+    return '<div class="li"><span><b>'+esc(m.Name)+'</b><small>'+when(r)+'</small></span>'+(r.d===0?'<span class="gap"><button class="btn sm w" onclick="BDW(\''+r.id+'\')">Wish</button></span>':'')+'</div>';}).join('')||'<div class="mut">No birthdays in this period</div>';
+  if(L.length>6)h+='<div style="margin-top:8px"><a href="#" onclick="BDALL();return false">View all &rarr;</a></div>';
+  return h;
+}
+window.BD=function(r){BR=r;var c=document.getElementById('bdayCard');if(c)c.innerHTML=bdayInner();};
+window.BDALL=function(){
+  var L=bdayList(BR);
+  modal('<h3>&#127874; Birthdays ('+L.length+')</h3>'+tbl([['Member',function(r){var m=mem(r.id);return '<b>'+esc(m.Name)+'</b><small>'+r.id+'</small>';}],['Birthday',function(r){return when(r);}],['',function(r){return r.d===0?'<button class="btn sm w" onclick="BDW(\''+r.id+'\')">Wish</button>':'';}]],L)+'<div class="gap end"><button class="btn g" onclick="closeM()">Close</button></div>',true);
+};
+function bdayCard(){
+  var cols=document.querySelector('#view .cols');if(!cols||document.getElementById('bdayCard')||!DB.members||!DB.today)return;
+  var c=document.createElement('div');c.className='card';c.id='bdayCard';c.innerHTML=bdayInner();
+  var ar=document.getElementById('atRiskCard');
+  if(ar&&ar.nextSibling)cols.insertBefore(c,ar.nextSibling);else cols.appendChild(c);
+}
+wrap(V,'dashboard',bdayCard);
+})();
+</script>
+<script>
+/* ===== GYM REVIEWS & FEEDBACK + BULK REVIEW SUGGESTION MANAGER (added - nothing existing is changed) =====
+   Paste this whole block at the very end of Admin.html, just above the closing body tag */
+(function(){
+var FB={rows:[],stats:{total:0,s1:0,s2:0,s3:0,s4:0,s5:0,avg:0}},RS={items:[],stats:{total:0,unused:0,used:0},url:''},TAB='fb',PRE=[],SHOW=50,tm=null;
+function ed(){return typeof gmCan==='function'?gmCan('reviews','edit'):true;}
+function E(s){return esc(s);}
+function v(id){var e=document.getElementById(id);return e?e.value.trim():'';}
+function stars(n){n=Number(n)||0;return '<span style="color:#f59e0b;letter-spacing:1px;white-space:nowrap">'+'\u2605'.repeat(n)+'<span style="color:#d1d5db">'+'\u2605'.repeat(5-n)+'</span></span>';}
+function norm(s){return String(s||'').toLowerCase().replace(/[\s.,!?;:"'\u201c\u201d\u2018\u2019\-\u2013\u2014()\[\]]+/g,' ').trim();}
+function shortT(s,n){s=String(s||'').replace(/\s+/g,' ');return s.length>n?s.slice(0,n)+'\u2026':s;}
+function pickRS(r){return {items:r.items||[],stats:r.stats||{total:0,unused:0,used:0},url:r.url||''};}
+function byId(id){return RS.items.find(function(x){return x.id===id;})||{};}
+
+/* ---------- load ---------- */
+async function loadAll(quiet){
+  var a=await window.call('fbList',{},{quiet:quiet}),b=await window.call('rvList',{},{quiet:quiet});
+  var ch=JSON.stringify(a)!==JSON.stringify(FB)||JSON.stringify(b)!==JSON.stringify(RS);
+  FB=a;RS=pickRS(b);return ch;
+}
+V.reviews=async function(){
+  $('#view').innerHTML='<div class="card">Loading reviews &amp; feedback...</div>';
+  try{await loadAll(false);}catch(e){$('#view').innerHTML='<div class="card">Could not load reviews &amp; feedback.</div>';return;}
+  if(page!=='reviews')return;
+  shell();poll();
+};
+function shell(){
+  $('#view').innerHTML='<div class="gm-tabs"><button id="rvT_fb" onclick="XR.tab(\'fb\')">\u2B50 Reviews &amp; Feedback</button><button id="rvT_bulk" onclick="XR.tab(\'bulk\')">\uD83D\uDCDD Bulk Review Suggestion Manager</button></div><div id="rvBody"></div>';
+  tab(TAB);
+}
+function tab(t){TAB=t;['fb','bulk'].forEach(function(x){var b=document.getElementById('rvT_'+x);if(b)b.className=x===t?'on':'';});(t==='fb'?drawFb:drawBulk)();}
+/* live refresh every 20 s while this page is open (stats, copies and new feedback show up automatically) */
+function poll(){
+  clearInterval(tm);
+  tm=setInterval(async function(){
+    if(page!=='reviews'||document.hidden||document.querySelector('#modalRoot .ov'))return;
+    try{var ch=await loadAll(true);if(ch&&page==='reviews'){if(TAB==='fb'){fbStats();fbList();}else{rsStats();rsList();}}}
+    catch(e){clearInterval(tm);}
+  },20000);
+}
+
+/* ================= TAB 1 : FEEDBACK ================= */
+function drawFb(){
+  document.getElementById('rvBody').innerHTML='<div class="stats" id="fbStats"></div>'+
+  '<div class="bar"><h2>Feedback</h2><div class="gap">'+
+  '<select id="fbR" onchange="XR.fl()"><option value="">All ratings</option>'+[5,4,3,2,1].map(function(i){return '<option value="'+i+'">'+i+' Star</option>';}).join('')+'</select>'+
+  '<input id="fbQ" placeholder="Search Member ID or Name" oninput="XR.fl()">'+
+  '<div><label>From date</label><input type="date" id="fbF" onchange="XR.fl()"></div>'+
+  '<div><label>To date</label><input type="date" id="fbT" onchange="XR.fl()"></div>'+
+  '<button class="btn g" onclick="XR.clr()">Clear</button><button class="btn" onclick="XR.csv()">\u2B07 Export CSV</button></div></div>'+
+  '<div class="card tw" id="fbTb"></div>';
+  fbStats();fbList();
+}
+function fbStats(){
+  var s=FB.stats,S=[['Total Feedback',s.total,''],['5 Star Ratings',s.s5,'ok'],['4 Star Ratings',s.s4,'ok'],['3 Star Ratings',s.s3,'warn'],['2 Star Ratings',s.s2,'bad'],['1 Star Ratings',s.s1,'bad'],['Average Rating',(Number(s.avg)||0).toFixed(1)+' / 5','']];
+  var e=document.getElementById('fbStats');if(e)e.innerHTML=S.map(function(x){return '<div class="stat '+x[2]+'"><small>'+x[0]+'</small><div>'+x[1]+'</div></div>';}).join('');
+}
+function filtered(){
+  var r=v('fbR'),q=v('fbQ').toLowerCase(),f=v('fbF'),t=v('fbT');
+  return FB.rows.filter(function(x){return (!r||String(x.rating)===r)&&(!q||(x.memberId+' '+x.name).toLowerCase().indexOf(q)>=0)&&(!f||x.date>=f)&&(!t||x.date<=t);});
+}
+function fbList(){
+  var e=document.getElementById('fbTb');if(!e)return;
+  var L=filtered();
+  e.innerHTML=tbl([
+    ['Date',function(x){return E(x.date)+'<small>'+E(x.time)+'</small>';}],
+    ['Member ID',function(x){return E(x.memberId);}],
+    ['Member Name',function(x){return E(x.name);}],
+    ['Rating',function(x){return stars(x.rating);}],
+    ['Feedback',function(x){return x.text?E(shortT(x.text,60)):'<span class="mut">-</span>';}],
+    ['Action',function(x){return '<div class="gap"><button class="btn sm g" onclick="XR.view(\''+x.id+'\')">View</button>'+(ed()?'<button class="btn sm r" onclick="XR.del(\''+x.id+'\')">Delete</button>':'')+'</div>';}]
+  ],L);
+}
+function fbView(id){
+  var x=FB.rows.find(function(r){return r.id===id;});if(!x)return;
+  modal('<h3>Feedback '+E(x.id)+'</h3><p class="mut">'+E(x.name)+' ('+E(x.memberId)+') \u00B7 '+E(x.date)+' '+E(x.time)+'</p><p>'+stars(x.rating)+'</p>'+
+  '<div style="white-space:pre-wrap;word-break:break-word;background:#f9fafb;border:1px solid var(--line);border-radius:10px;padding:12px">'+(E(x.text)||'<span class="mut">No comment written</span>')+'</div>'+
+  '<div class="gap end"><button class="btn g" onclick="closeM()">Close</button></div>');
+}
+function fbDel(id){
+  ask('Delete this feedback permanently? This cannot be undone.',async function(){
+    try{FB=await window.call('fbDelete',{id:id});}catch(e){return;}
+    toast('Feedback deleted');fbStats();fbList();
+  });
+}
+function fbCsv(){
+  var L=filtered();if(!L.length)return toast('No feedback to export',1);
+  var cols=['Feedback ID','Date','Time','Member ID','Member Name','Rating','Feedback'];
+  function q(c){c=String(c==null?'':c);if(/^[=+\-@]/.test(c))c="'"+c;return '"'+c.replace(/"/g,'""')+'"';}
+  var s=[cols].concat(L.map(function(x){return [x.id,x.date,x.time,x.memberId,x.name,x.rating,x.text];})).map(function(r){return r.map(q).join(',');}).join('\r\n');
+  var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\uFEFF'+s],{type:'text/csv;charset=utf-8'}));a.download='gym_feedback_'+(DB.today||'export')+'.csv';
+  document.body.appendChild(a);a.click();a.remove();
+}
+
+/* ================= TAB 2 : BULK REVIEW SUGGESTION MANAGER ================= */
+function drawBulk(){
+  var w=ed();
+  document.getElementById('rvBody').innerHTML='<div class="stats" id="rsStats"></div>'+
+  (w?'<div class="cols">'+
+    '<div class="card"><h3>\uD83D\uDD17 Google Maps Review Link</h3><p class="mut" style="margin-top:0">Members are sent to this link after they copy a suggestion.</p><div class="gap"><input id="rsUrl" style="min-width:240px;flex:1" placeholder="https://g.page/r/.../review" value="'+E(RS.url)+'"><button class="btn" onclick="XR.cfg()">Save Link</button></div></div>'+
+    '<div class="card"><h3>\u2795 Add Single Suggestion</h3><p class="mut" style="margin-top:0">5 to 300 characters. Duplicates are blocked.</p><div class="gap"><input id="rsOne" style="min-width:240px;flex:1" maxlength="300" placeholder="e.g. The trainers here are friendly and the equipment is always clean."><button class="btn" onclick="XR.add()">Add</button></div></div>'+
+  '</div>'+
+  '<div class="card"><h3>\uD83D\uDCE5 Bulk Import (100-150+ at once)</h3><p class="mut" style="margin-top:0">Paste one suggestion per line, or upload a CSV / TXT file (CSV: one column named <b>Suggestion</b>, or just the first column). Check the preview, then import.</p>'+
+    '<textarea id="rsPaste" rows="7" placeholder="One review suggestion per line..."></textarea>'+
+    '<div class="gap" style="margin-top:10px"><button class="btn" onclick="XR.prev()">Preview</button><button class="btn g" onclick="document.getElementById(\'rsFile\').click()">\uD83D\uDCC2 Upload CSV / TXT</button><input type="file" id="rsFile" accept=".csv,.txt,text/csv,text/plain" style="display:none" onchange="XR.file(this)"><button class="btn g" onclick="XR.clearPre()">Clear</button></div>'+
+    '<div id="rsPre"></div></div>':'')+
+  '<div class="card"><div class="bar"><h3 style="margin:0">All Suggestions</h3><div class="gap"><input id="rsQ" placeholder="Search suggestion or ID" oninput="XR.rl(1)"><select id="rsS" onchange="XR.rl(1)"><option value="">All status</option><option>UNUSED</option><option>USED</option></select></div></div><div class="tw" id="rsTb"></div></div>';
+  rsStats();rsList();drawPre();
+}
+function rsStats(){
+  var s=RS.stats,S=[['Total Suggestions',s.total,''],['Unused',s.unused,'ok'],['Used',s.used,'warn']];
+  var e=document.getElementById('rsStats');if(e)e.innerHTML=S.map(function(x){return '<div class="stat '+x[2]+'"><small>'+x[0]+'</small><div>'+x[1]+'</div></div>';}).join('');
+}
+function rsList(reset){
+  if(reset)SHOW=50;
+  var e=document.getElementById('rsTb');if(!e)return;
+  var q=v('rsQ').toLowerCase(),st=v('rsS');
+  var L=RS.items.filter(function(x){return (!st||x.status===st)&&(!q||(x.text+' '+x.id).toLowerCase().indexOf(q)>=0);});
+  var P=L.slice(0,SHOW);
+  e.innerHTML=tbl([
+    ['ID',function(x){return E(x.id);}],
+    ['Suggestion',function(x){return '<div style="white-space:normal;min-width:260px;max-width:520px">'+E(x.text)+'</div>';}],
+    ['Status',function(x){return '<span class="b '+(x.status==='USED'?'mu':'in')+'">'+x.status+'</span>';}],
+    ['Created',function(x){return E(x.created);}],
+    ['Used Date Time',function(x){return x.used?E(x.used):'<span class="mut">-</span>';}],
+    ['Member ID',function(x){return x.memberId?E(x.memberId):'<span class="mut">-</span>';}],
+    ['Action',function(x){return ed()?'<div class="gap"><button class="btn sm g" onclick="XR.edit(\''+x.id+'\')">Edit</button><button class="btn sm r" onclick="XR.rm(\''+x.id+'\')">Delete</button></div>':'';}]
+  ],P)+(L.length>P.length?'<div style="text-align:center;margin-top:12px"><button class="btn g" onclick="XR.more()">Show more ('+(L.length-P.length)+' remaining)</button></div>':'');
+}
+/* ---- preview ---- */
+function mkPre(arr){
+  var ex={},seen={};RS.items.forEach(function(x){ex[norm(x.text)]=1;});
+  PRE=arr.map(function(t){
+    t=String(t||'').replace(/\s+/g,' ').trim();if(!t)return null;
+    var k=norm(t),st='new';
+    if(t.length<5)st='short';else if(t.length>300)st='long';else if(ex[k])st='dupdb';else if(seen[k])st='dupin';
+    if(st==='new')seen[k]=1;
+    return {t:t,st:st};
+  }).filter(Boolean);
+}
+var PL={'new':['ok','New'],dupdb:['warn','Duplicate (already saved)'],dupin:['warn','Duplicate (in this list)'],short:['bad','Too short (min 5)'],'long':['bad','Too long (max 300)']};
+function drawPre(){
+  var e=document.getElementById('rsPre');if(!e)return;
+  if(!PRE.length){e.innerHTML='';return;}
+  var c={'new':0,dupdb:0,dupin:0,short:0,'long':0};PRE.forEach(function(x){c[x.st]++;});
+  var dup=c.dupdb+c.dupin,bad=c.short+c['long'];
+  e.innerHTML='<div style="margin-top:14px"><b>Preview:</b> '+PRE.length+' lines \u00B7 <span style="color:var(--ok);font-weight:600">'+c['new']+' new</span> \u00B7 <span style="color:var(--warn);font-weight:600">'+dup+' duplicates</span> \u00B7 <span style="color:var(--bad);font-weight:600">'+bad+' invalid</span></div>'+
+  '<div class="tw" style="max-height:340px;overflow:auto;margin-top:8px;border:1px solid var(--line);border-radius:10px">'+tbl([
+    ['#',function(x){return PRE.indexOf(x)+1;}],
+    ['Suggestion',function(x){return '<div style="white-space:normal;min-width:240px;max-width:560px">'+E(x.t)+'</div>';}],
+    ['Result',function(x){return '<span class="b '+PL[x.st][0]+'">'+PL[x.st][1]+'</span>';}]
+  ],PRE)+'</div>'+
+  '<div class="gap end"><button class="btn" '+(c['new']?'':'disabled')+' onclick="XR.imp()">Import '+c['new']+' new suggestion'+(c['new']===1?'':'s')+'</button></div>';
+}
+function prev(){var t=document.getElementById('rsPaste').value;if(!t.trim())return toast('Paste some suggestions first',1);mkPre(t.split(/\r?\n/));drawPre();}
+function parseCSV(t){
+  var R=[],r=[],c='',q=false;t=t.replace(/^\uFEFF/,'');
+  for(var i=0;i<t.length;i++){var ch=t[i];
+    if(q){if(ch==='"'){if(t[i+1]==='"'){c+='"';i++;}else q=false;}else c+=ch;}
+    else if(ch==='"')q=true;
+    else if(ch===','){r.push(c);c='';}
+    else if(ch==='\n'||ch==='\r'){if(ch==='\r'&&t[i+1]==='\n')i++;r.push(c);c='';R.push(r);r=[];}
+    else c+=ch;}
+  if(c!==''||r.length){r.push(c);R.push(r);}
+  return R.filter(function(x){return x.some(function(y){return String(y).trim();});});
+}
+function csvItems(t){
+  var R=parseCSV(t);if(!R.length)return [];
+  var col=-1,h=R[0].map(function(x){return String(x).trim().toLowerCase();});
+  col=h.findIndex(function(x){return /^(suggestion|suggestions|text|prompt|review)$/.test(x);});
+  if(col>=0)return R.slice(1).map(function(r){return r[col];});
+  if(R.every(function(r){return r.length===1;}))return R.map(function(r){return r[0];});
+  return R.map(function(r){return r.join(', ');});     /* no header + several columns: treat commas as part of the text (check the preview) */
+}
+function fileIn(inp){
+  var f=inp.files&&inp.files[0];if(!f)return;
+  if(f.size>2*1024*1024){inp.value='';return toast('File is too large (max 2 MB)',1);}
+  var rd=new FileReader();
+  rd.onload=function(){
+    var t=String(rd.result||''),items=/\.csv$/i.test(f.name)?csvItems(t):t.split(/\r?\n/);
+    document.getElementById('rsPaste').value=items.map(function(x){return String(x||'').replace(/\s+/g,' ').trim();}).filter(Boolean).join('\n');
+    mkPre(items);drawPre();inp.value='';
+    toast(PRE.length+' lines read from '+f.name);
+  };
+  rd.onerror=function(){toast('Could not read the file',1);};
+  rd.readAsText(f,'utf-8');
+}
+async function imp(){
+  var items=PRE.filter(function(x){return x.st==='new';}).map(function(x){return x.t;});
+  if(!items.length)return toast('Nothing new to import',1);
+  var add=0,dup=0,inv=0,r;
+  try{for(var i=0;i<items.length;i+=300){r=await window.call('rvImport',{items:items.slice(i,i+300)});add+=r.added;dup+=r.dup;inv+=r.invalid;RS=pickRS(r);}}
+  catch(e){if(add)toast(add+' imported before the error',1);try{await loadAll(true);}catch(x){}rsStats();rsList(1);return;}
+  toast('Imported '+add+' new suggestion'+(add===1?'':'s')+(dup?' \u00B7 '+dup+' duplicate(s) skipped':'')+(inv?' \u00B7 '+inv+' invalid skipped':''));
+  PRE=[];var p=document.getElementById('rsPaste');if(p)p.value='';drawPre();rsStats();rsList(1);
+}
+async function addOne(){
+  var t=v('rsOne');if(!t)return toast('Type a suggestion first',1);
+  try{RS=pickRS(await window.call('rvAdd',{text:t}));}catch(e){return;}
+  document.getElementById('rsOne').value='';toast('Suggestion added');rsStats();rsList(1);
+}
+function editS(id){
+  var x=byId(id);if(!x.id)return;
+  modal('<h3>Edit Suggestion '+E(id)+'</h3>'+(x.status==='USED'?'<p class="mut">This suggestion is already USED (by '+E(x.memberId||'-')+'). Editing only changes its text.</p>':'')+'<textarea id="rsE" rows="4" maxlength="300">'+E(x.text)+'</textarea><div class="gap end"><button class="btn g" onclick="closeM()">Cancel</button><button class="btn" onclick="XR.upd(\''+id+'\')">Save</button></div>');
+}
+async function updS(id){
+  var t=v('rsE');if(!t)return toast('Suggestion cannot be empty',1);
+  try{RS=pickRS(await window.call('rvEdit',{id:id,text:t}));}catch(e){return;}
+  closeM();toast('Suggestion updated');rsStats();rsList();
+}
+function rmS(id){
+  ask('Delete suggestion '+E(id)+'? This cannot be undone.',async function(){
+    try{RS=pickRS(await window.call('rvDelete',{id:id}));}catch(e){return;}
+    toast('Suggestion deleted');rsStats();rsList();
+  });
+}
+async function saveCfg(){
+  try{RS=pickRS(await window.call('rvSaveCfg',{url:v('rsUrl')}));}catch(e){return;}
+  toast('Review link saved');
+}
+
+window.XR={tab:tab,fl:fbList,clr:function(){['fbR','fbQ','fbF','fbT'].forEach(function(i){var e=document.getElementById(i);if(e)e.value='';});fbList();},csv:fbCsv,view:fbView,del:fbDel,
+  prev:prev,file:fileIn,clearPre:function(){PRE=[];var p=document.getElementById('rsPaste');if(p)p.value='';drawPre();},imp:imp,add:addOne,edit:editS,upd:updS,rm:rmS,cfg:saveCfg,
+  rl:rsList,more:function(){SHOW+=50;rsList();}};
+
+/* sidebar menu item */
+NAV.push(['reviews','Gym Reviews & Feedback','\u2B50']);
+})();
+</script>
+<script>
+/* ===== SETTINGS: "Social & Contact" tab (added - nothing existing is changed) =====
+   Paste this whole block at the very END of Admin.html: just above the last two lines (the closing body tag and the closing html tag) */
+(function(){
+var SOC={};
+function ed(){return typeof gmCan==='function'?gmCan('settings','edit'):true;}
+function fld(id,l,v,ph,t){return '<div><label>'+l+'</label><input id="'+id+'" type="'+(t||'text')+'" value="'+esc(v||'')+'" placeholder="'+esc(ph)+'"'+(ed()?'':' disabled')+'></div>';}
+function draw(tab){
+  var E=ed();
+  tab.innerHTML='<div class="card"><h3>\uD83C\uDF10 Gym Social &amp; Contact Settings</h3><div class="grid">'+
+  fld('sc_ig','Instagram Profile URL',SOC.Instagram,'https://instagram.com/yourgym')+
+  fld('sc_fb','Facebook Page URL',SOC.Facebook,'https://facebook.com/yourgym')+
+  fld('sc_map','Google Maps Location URL',SOC.Maps,'https://maps.app.goo.gl/...')+
+  fld('sc_ph','Gym Contact Number',SOC.Phone,'e.g. 9876543210','tel')+
+  fld('sc_wa','WhatsApp Number',SOC.WhatsApp,'e.g. 9876543210','tel')+
+  '</div><p class="mut" style="margin:12px 0 0">Icons are shown on the Attendance page header. A field left empty hides its icon.</p>'+
+  (E?'<div class="gap end"><button class="btn" onclick="XS.save()">Save</button></div>':'<p class="mut">View only - you do not have permission to edit.</p>')+'</div>';
+}
+async function open(){
+  var bar=document.querySelector('#view .gm-tabs'),tab=document.getElementById('gmTab');if(!bar||!tab)return;
+  bar.querySelectorAll('button').forEach(function(b){b.classList.remove('on');});
+  var b=bar.querySelector('[data-xs="soc"]');if(b)b.classList.add('on');
+  tab.innerHTML='<div class="card">Loading...</div>';
+  try{SOC=await window.call('getSocial',{},{quiet:1});}catch(e){tab.innerHTML='<div class="card">Could not load these settings.</div>';return;}
+  if(document.getElementById('gmTab')===tab)draw(tab);
+}
+async function save(){
+  var g=function(i){return document.getElementById(i).value.trim();};
+  try{SOC=await window.call('saveSocial',{data:{Instagram:g('sc_ig'),Facebook:g('sc_fb'),Maps:g('sc_map'),Phone:g('sc_ph'),WhatsApp:g('sc_wa')}});}catch(e){return;}
+  toast('Social & contact settings saved');draw(document.getElementById('gmTab'));
+}
+function inject(){
+  var v=document.getElementById('view');if(!v)return;var bar=v.querySelector('.gm-tabs');
+  if(!bar||!document.getElementById('gmTab')||bar.querySelector('[data-xs]'))return;
+  bar.insertAdjacentHTML('beforeend','<button data-xs="soc" onclick="XS.open()">\uD83C\uDF10 Social &amp; Contact</button>');
+}
+window.XS={open:open,save:save};
+var mo=new MutationObserver(function(){inject();});
+(function arm(){var v=document.getElementById('view');if(v){mo.observe(v,{childList:true});inject();}else setTimeout(arm,500);})();
 })();
 </script>
 </body>
