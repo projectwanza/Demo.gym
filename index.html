@@ -1857,5 +1857,132 @@ var ACT={
 };
 })();
 </script>
+<script>
+/* ===== WHATSAPP : SHARE REAL PDF / IMAGE FILES (added - nothing existing is changed) ===== */
+(function(){
+var W=1080,PAD=70;
+
+/* ---------- draw the bill / receipt on a canvas ---------- */
+function wrapText(c,text,max){
+  var out=[],line='';
+  String(text==null||text===''?'-':text).split(/\s+/).forEach(function(w){
+    var t=line?line+' '+w:w;
+    if(c.measureText(t).width<=max){line=t;return;}
+    if(line)out.push(line);
+    line=w;
+    while(c.measureText(line).width>max&&line.length>1){var k=line.length-1;while(k>1&&c.measureText(line.slice(0,k)).width>max)k--;out.push(line.slice(0,k));line=line.slice(k);}
+  });
+  out.push(line);return out;
+}
+function render(doc){
+  var cv=document.createElement('canvas');cv.width=W;cv.height=10;
+  function paint(c){
+    var y=90;
+    function font(s,b){c.font=(b?'700 ':'400 ')+s+'px Arial, sans-serif';}
+    function center(t,s,b,col){font(s,b);c.fillStyle=col;c.textAlign='center';wrapText(c,t,W-2*PAD).forEach(function(l){c.fillText(l,W/2,y);y+=s*1.25;});}
+    function row(a,b){
+      font(30,true);var lines=wrapText(c,b,W-2*PAD-330);
+      font(30,false);c.fillStyle='#555';c.textAlign='left';c.fillText(a,PAD,y);
+      font(30,true);c.fillStyle='#111';c.textAlign='right';lines.forEach(function(l,i){c.fillText(l,W-PAD,y+i*38);});
+      y+=lines.length*38+8;c.fillStyle='#ddd';c.fillRect(PAD,y-22,W-2*PAD,2);y+=26;
+    }
+    center(doc.gym,52,true,'#111');
+    center(doc.title,34,false,'#f97316');y+=30;
+    doc.rows.forEach(function(r){row(r[0],r[1]);});
+    if(doc.list&&doc.list.length){y+=14;font(34,true);c.fillStyle='#111';c.textAlign='left';c.fillText(doc.listTitle,PAD,y);y+=52;doc.list.forEach(function(r){row(r[0],r[1]);});}
+    y+=20;center('Thank you!',30,false,'#555');
+    return Math.ceil(y+30);
+  }
+  var h=paint(cv.getContext('2d'));
+  cv.height=h;
+  var c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,W,h);paint(c);
+  return cv;
+}
+function toBlob(cv,type){return new Promise(function(ok,no){cv.toBlob(function(b){b?ok(b):no(new Error('Could not create the file'));},type,0.95);});}
+
+/* ---------- one page PDF holding the same picture (no external library, works on slow networks) ---------- */
+async function toPdf(cv){
+  var jpg=new Uint8Array(await (await toBlob(cv,'image/jpeg')).arrayBuffer());
+  var pw=420,ph=Math.round(cv.height*pw/cv.width*100)/100,enc=new TextEncoder(),parts=[],off=[],len=0;
+  function put(x){var b=typeof x==='string'?enc.encode(x):x;parts.push(b);len+=b.length;}
+  function obj(i,body){off[i]=len;put(i+' 0 obj\n'+body+'\nendobj\n');}
+  var draw='q '+pw+' 0 0 '+ph+' 0 0 cm /I Do Q';
+  put('%PDF-1.4\n');
+  obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+  obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  obj(3,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+pw+' '+ph+'] /Resources << /XObject << /I 4 0 R >> >> /Contents 5 0 R >>');
+  off[4]=len;put('4 0 obj\n<< /Type /XObject /Subtype /Image /Width '+cv.width+' /Height '+cv.height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpg.length+' >>\nstream\n');put(jpg);put('\nendstream\nendobj\n');
+  obj(5,'<< /Length '+draw.length+' >>\nstream\n'+draw+'\nendstream');
+  var x=len,t='xref\n0 6\n0000000000 65535 f \n';
+  for(var i=1;i<=5;i++)t+=String(off[i]).padStart(10,'0')+' 00000 n \n';
+  put(t+'trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n'+x+'\n%%EOF');
+  return new Blob(parts,{type:'application/pdf'});
+}
+
+/* ---------- share screen ---------- */
+function save(file){var u=URL.createObjectURL(file),a=document.createElement('a');a.href=u;a.download=file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u);},60000);}
+function send(file,text){
+  if(!(navigator.canShare&&navigator.canShare({files:[file]}))){save(file);return toast('This browser cannot share files. File downloaded – attach it in WhatsApp.',1);}
+  navigator.share({files:[file],text:text}).catch(function(e){
+    if(e&&e.name==='AbortError')return;
+    save(file);toast('Sharing failed. File downloaded – attach it in WhatsApp.',1);
+  });
+}
+async function shareScreen(doc,textOnly){
+  var m=mem(doc.mid),num=String(m.WhatsApp||m.Mobile||'').replace(/\D/g,'');if(num.length===10)num=CC+num;
+  modal('<h3>Share '+esc(doc.title)+'</h3><p class="mut">'+esc(m.Name||'')+(num?' · +'+esc(num):'')+'</p><div id="shBody" class="mut">Preparing file…</div><div class="gap end" style="margin-top:12px"><button class="btn g" onclick="closeM()">Close</button></div>');
+  var body=document.getElementById('shBody');
+  try{
+    var cv=render(doc);
+    /* files are made BEFORE the tap: Android only allows sharing directly from a tap */
+    var pdf=new File([await toPdf(cv)],doc.name+'.pdf',{type:'application/pdf'});
+    var png=new File([await toBlob(cv,'image/png')],doc.name+'.png',{type:'image/png'});
+    if(!body.isConnected)return;
+    body.className='';
+    body.innerHTML='<img alt="Preview" src="'+cv.toDataURL('image/jpeg',0.8)+'" style="display:block;max-width:100%;max-height:38vh;margin:0 auto 12px;border:1px solid #e5e7eb">'
+      +'<div class="grid"><button class="btn w" data-s="pdf">Share PDF</button><button class="btn w" data-s="png">Share Image</button><button class="btn g" data-s="dpdf">Download PDF</button><button class="btn g" data-s="dpng">Download Image</button><button class="btn g" data-s="num">Copy number</button><button class="btn g" data-s="txt">Text message only</button></div>'
+      +'<p class="mut" style="font-size:13px">After tapping Share, choose WhatsApp or WhatsApp Business, then select the member.</p>';
+    body.onclick=function(e){
+      var k=e.target.getAttribute('data-s');if(!k)return;
+      if(k==='pdf')send(pdf,doc.text);
+      else if(k==='png')send(png,doc.text);
+      else if(k==='dpdf')save(pdf);
+      else if(k==='dpng')save(png);
+      else if(k==='txt')textOnly();
+      else if(navigator.clipboard)navigator.clipboard.writeText('+'+num).then(function(){toast('Number copied');},function(){toast('Could not copy',1);});
+    };
+  }catch(e){body.textContent='Could not prepare the file: '+(e.message||e);}
+}
+async function bills(mid){try{return await call('getBills',{memberId:mid},{quiet:1});}catch(e){return null;}}
+
+/* ---------- payment receipt : every "payment" WhatsApp button now opens the share screen ---------- */
+var _wa=window.wa;
+window.wa=async function(id,type,pid){
+  var ps=DB.payments.filter(function(x){return x.MemberID===id;}),p=pid?DB.payments.find(function(x){return x.PaymentID===pid;}):ps[ps.length-1];
+  if(type!=='payment'||!p)return _wa.apply(this,arguments);
+  var self=this,args=arguments,d=await bills(p.MemberID);
+  var list=((d&&d.allocs)||[]).filter(function(a){return a.PaymentID===p.PaymentID;}).map(function(a){return [a.MembershipBillID,money(a.Amount)];});
+  shareScreen({mid:p.MemberID,gym:GYM,title:'Payment Receipt',name:p.PaymentID,
+    rows:[['Receipt No',p.PaymentID],['Date',p.Date],['Member',p.MemberName+' ('+p.MemberID+')'],['Plan',p.Plan],['Total Fees',money(p.TotalFees)],['Discount',money(p.Discount)],['Payable',money(p.Payable)],['Amount Received',money(p.Received)],['Mode',p.Mode+(p.Reference?' / '+p.Reference:'')],['Balance',money(p.Balance)],['Status',p.Status]],
+    listTitle:'Applied to membership bill(s)',list:list,
+    text:'Payment receipt '+p.PaymentID+' from '+GYM},function(){_wa.apply(self,args);});
+};
+
+/* ---------- membership bill : Action menu and bill view both use MBX.wa ---------- */
+if(window.MBX){
+  var _bw=window.MBX.wa;
+  window.MBX.wa=async function(billId){
+    var mid=PROF.id,d=await bills(mid),b=d&&d.bills.find(function(x){return x.MembershipBillID===billId;});
+    if(!b)return _bw(billId);
+    var m=mem(mid);
+    shareScreen({mid:mid,gym:GYM,title:'Membership Bill',name:billId,
+      rows:[['Bill ID',billId],['Member',(m.Name||b.MemberName)+' ('+mid+')'],['Plan',b.Plan],['Start',b.StartDate],['Expiry',b.ExpiryDate],['Total Payable',money(b.Payable)],['Already Paid',money(b.Paid)],['Pending',money(b.Pending)],['Status',b.Status]],
+      listTitle:'Payments',
+      list:d.allocs.filter(function(a){return a.MembershipBillID===billId;}).map(function(a){return [a.PaymentID+' · '+a.Date,money(a.Amount)];}),
+      text:'Membership bill '+billId+' from '+GYM},function(){_bw(billId);});
+  };
+}
+})();
+</script>
 </body>
 </html>
