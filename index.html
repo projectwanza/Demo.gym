@@ -2181,7 +2181,7 @@ if(window.MBX&&window.MBM){
   }
   var W=1000,L=50,R=950;
   async function draw(v){
-    var img=await logo();
+    var img=await logo(),LINK=null;
     function paint(c){
       var y=40,breaks=[];
       function font(s,bold){c.font=(bold?'700 ':'400 ')+s+'px Arial, sans-serif';}
@@ -2243,7 +2243,12 @@ if(window.MBX&&window.MBM){
       breaks.push(y);
       rule();y+=40;
       text('Thank you for choosing '+v.gym+'!',W/2,y,22,true,'#111','center');y+=32;
-      text('This is a computer-generated bill.',W/2,y,17,false,'#6b7280','center');y+=40;
+      text('This is a computer-generated bill.',W/2,y,17,false,'#6b7280','center');y+=34;
+      /* Powered by Wanza Marketing (clickable in the PDF) */
+      font(17,false);var pw1=c.measureText('Powered by ').width;font(17,true);var pw2=c.measureText('Wanza Marketing').width,px0=W/2-(pw1+pw2)/2;
+      c.textAlign='left';font(17,false);c.fillStyle='#6b7280';c.fillText('Powered by ',px0,y);
+      font(17,true);c.fillStyle='#f97316';c.fillText('Wanza Marketing',px0+pw1,y);c.fillRect(px0+pw1,y+5,pw2,2);
+      LINK={x1:px0+pw1-8,x2:px0+pw1+pw2+8,y1:y-22,y2:y+12};y+=44;
       breaks.push(y);
       return {h:Math.ceil(y),breaks:breaks};
     }
@@ -2258,13 +2263,14 @@ if(window.MBX&&window.MBM){
       if(to-from>PH){var fit=size.breaks.filter(function(q){return q>from&&q<=from+PH-30;});to=Math.floor(fit.length?Math.max.apply(null,fit):from+PH-30);}
       var pg=document.createElement('canvas');pg.width=W;pg.height=PH;
       var g=pg.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,W,PH);g.drawImage(cv,0,from,W,to-from,0,from?30:0,W,to-from);
+      if(LINK&&LINK.y1>=from&&LINK.y2<=to){var dy=(from?30:0)-from;pg._lk={x1:LINK.x1,x2:LINK.x2,y1:LINK.y1+dy,y2:LINK.y2+dy};}
       pages.push(pg);from=to;
     }
     return {full:cv,pages:pages};
   }
   function blob(cv,type){return new Promise(function(ok,no){cv.toBlob(function(b){b?ok(b):no(new Error('Could not create the file'));},type,0.93);});}
   async function pdfBlob(pages){
-    var enc=new TextEncoder(),parts=[],off=[],len=0,kids=[],count=2+pages.length*3;
+    var enc=new TextEncoder(),parts=[],off=[],len=0,kids=[],ann=[],count=2+pages.length*3;pages.forEach(function(p,i){if(p._lk){ann[i]=count+1;count++;}});
     function put(x){var b=typeof x==='string'?enc.encode(x):x;parts.push(b);len+=b.length;}
     function obj(i,body){off[i]=len;put(i+' 0 obj\n'+body+'\nendobj\n');}
     put('%PDF-1.4\n');obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
@@ -2272,10 +2278,15 @@ if(window.MBX&&window.MBM){
     obj(2,'<< /Type /Pages /Kids ['+kids.join(' ')+'] /Count '+pages.length+' >>');
     for(var i=0;i<pages.length;i++){
       var po=3+i*3,jpg=new Uint8Array(await (await blob(pages[i],'image/jpeg')).arrayBuffer()),s='q 595 0 0 842 0 0 cm /I Do Q';
-      obj(po,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /I '+(po+1)+' 0 R >> >> /Contents '+(po+2)+' 0 R >>');
+      obj(po,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /I '+(po+1)+' 0 R >> >> /Contents '+(po+2)+' 0 R'+(ann[i]?' /Annots ['+ann[i]+' 0 R]':'')+' >>');
       off[po+1]=len;put((po+1)+' 0 obj\n<< /Type /XObject /Subtype /Image /Width '+pages[i].width+' /Height '+pages[i].height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpg.length+' >>\nstream\n');put(jpg);put('\nendstream\nendobj\n');
       obj(po+2,'<< /Length '+s.length+' >>\nstream\n'+s+'\nendstream');
     }
+        pages.forEach(function(p,i){
+      if(!ann[i])return;
+      var k=p._lk,sx=595/p.width,sy=842/p.height,u='https://wa.me/917449603147?text='+encodeURIComponent('Hello Wanza Marketing, mujhe aapki services ke baare mein jaankari chahiye.');
+      obj(ann[i],'<< /Type /Annot /Subtype /Link /Rect ['+[k.x1*sx,842-k.y2*sy,k.x2*sx,842-k.y1*sy].map(function(q){return q.toFixed(2);}).join(' ')+'] /Border [0 0 0] /F 4 /A << /S /URI /URI ('+u+') >> >>');
+    });
     var xr=len,t='xref\n0 '+(count+1)+'\n0000000000 65535 f \n';
     for(var j=1;j<=count;j++)t+=String(off[j]).padStart(10,'0')+' 00000 n \n';
     put(t+'trailer\n<< /Size '+(count+1)+' /Root 1 0 R >>\nstartxref\n'+xr+'\n%%EOF');
@@ -2379,6 +2390,7 @@ var RE=/^[A-Z]{1,10}-?\d{1,6}$/;
 function norm(s){var t=String(s||'').toUpperCase().replace(/\s+/g,''),m=t.match(/^([A-Z]+)-?(\d+)$/);return m?m[1]+parseInt(m[2],10):t;}
 function taken(id,except){return DB.members.some(function(m){return m.MemberID!==except&&norm(m.MemberID)===norm(id);});}
 function problem(id,except){return !id?'Member ID is required':!RE.test(id)?'Member ID must be letters followed by numbers, for example GYM-0051':taken(id,except)?'Member ID '+id+' is already used':'';}
+function get(i){return document.getElementById(i);}
 function putId(g,html){var n=get('f_Name'),c=n&&n.parentNode;if(c&&c.parentNode===g)c.insertAdjacentHTML('beforebegin',html);else g.insertAdjacentHTML('afterbegin',html);}
 function hint(el,except){
   var h=el.parentNode.querySelector('small'),id=el.value.trim().toUpperCase(),e=problem(id,except);
