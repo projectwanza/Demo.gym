@@ -2120,5 +2120,254 @@ window.MBX.view=async function(id){
 };
 })();
 </script>
+<script>
+/* ===== INSTANT BILL EDIT + INVOICE TEMPLATE + EDITABLE MEMBER ID (added - nothing existing is changed) ===== */
+(function(){
+var DET={},WAIT={},SNAP={},SEEN={},GEN=0,FRESH=60000;
+var _c=window.call;
+
+/* ---------- one shared cache of bill details ---------- */
+function load(id,maxAge){
+  var c=DET[id];
+  if(c&&Date.now()-c.at<(maxAge===undefined?FRESH:maxAge))return Promise.resolve(c.d);
+  if(WAIT[id])return WAIT[id];
+  var gen=GEN,p=_c('getBillDetails',{billId:id},{quiet:1}).then(function(d){if(WAIT[id]===p)delete WAIT[id];if(gen===GEN)DET[id]={d:d,at:Date.now()};return d;},function(e){if(WAIT[id]===p)delete WAIT[id];throw e;});
+  WAIT[id]=p;return p;
+}
+function clear(){GEN++;DET={};WAIT={};}
+window.call=async function(a,p,o){
+  if(a==='getBillDetails'){var d=await load(p.billId);SEEN[p.billId]=d.stamp;return d;}
+  if(a==='saveBillFull')p=Object.assign({},p,{stamp:SEEN[p.billId]});
+  var change=/^(addPayment|renew|saveMember|editPayment|editBill|deleteMember|deletePayment|saveBillFull|deleteBill|changeMemberId)$/.test(a);
+  try{
+    var r=await _c.call(this,a,p,o);
+    if(a==='getBills'&&r&&r.bills)r.bills.forEach(function(b){SNAP[b.MembershipBillID]=b;});
+    return r;
+  }finally{if(change)clear();}
+};
+
+if(window.MBX&&window.MBM){
+  /* start fetching as soon as the three-dot menu opens */
+  var _mbm=window.MBM;
+  window.MBM=function(btn){load(btn.getAttribute('data-bill')).catch(function(){});return _mbm.apply(this,arguments);};
+
+  /* ---------- Edit : popup appears at once, the full form replaces it when data arrives ---------- */
+  var _edit=window.MBX.edit;
+  window.MBX.edit=async function(id){
+    if(typeof can==='function'&&!can('members','edit'))return toast('Access denied – your role cannot change memberships',1);
+    var b=SNAP[id];
+    if(!(DET[id]&&Date.now()-DET[id].at<FRESH)&&b){
+      modal('<h3>Edit Membership Bill – '+esc(id)+'</h3><div class="grid" data-shell="'+esc(id)+'">'
+        +[['Plan',b.Plan],['Start Date',b.StartDate],['Expiry Date',b.ExpiryDate],['Payable',money(b.Payable)],['Already Paid',money(b.Paid)],['Pending',money(b.Pending)]].map(function(r){return '<div><label>'+r[0]+'</label>'+esc(r[1])+'</div>';}).join('')
+        +'</div><p class="mut">Loading plan breakup…</p><div class="gap end"><button class="btn g" onclick="closeM()">Cancel</button><button class="btn" disabled>Save Changes</button></div>',true);
+      var shell=document.querySelector('[data-shell]');
+      try{await load(id);}catch(e){toast(e.message,1);return;}
+      if(!shell.isConnected)return;   /* user closed it meanwhile */
+    }
+    return _edit(id);
+  };
+
+  /* ---------- one invoice template for View, Print, PDF and sharing ---------- */
+  function logo(){return new Promise(function(ok){var s=typeof SET!=='undefined'&&SET&&SET.logo;if(!s)return ok(null);var i=new Image();i.crossOrigin='anonymous';i.onload=function(){ok(i);};i.onerror=function(){ok(null);};i.src=s;});}
+  async function data(id){
+    var d=await load(id),b=d.bill,m=mem(b.MemberID),P=(typeof SET!=='undefined'&&SET&&SET.profile)||{};
+    var sub=d.items.reduce(function(s,i){return s+n(i.amt);},0)+d.charges.reduce(function(s,c){return s+n(c.amount);},0);
+    var pays=d.allocs.map(function(a){var p=DB.payments.find(function(x){return x.PaymentID===a.PaymentID;})||{};return {id:a.PaymentID,date:a.Date,amt:a.Amount,mode:p.Mode||'-',ref:p.Reference||'-'};});
+    return {id:id,b:b,d:d,sub:sub,pays:pays,mid:b.MemberID,name:m.Name||b.MemberName,mobile:m.Mobile||'-',wa:m.WhatsApp||m.Mobile||'',
+      gym:P.GymName||GYM,addr:[P.Address,P.City,P.State,P.Pin].filter(Boolean).join(', '),
+      contact:[P.Mobile?'Phone: '+P.Mobile:'',P.Email,P.Website].filter(Boolean).join('  |  '),gst:P.GST?'GSTIN: '+P.GST:'',
+      date:String(b.CreatedAt||'').slice(0,10)||b.StartDate,status:n(b.Pending)<=0?'PAID':n(b.Paid)>0?'PARTIALLY PAID':'UNPAID'};
+  }
+  var W=1000,L=50,R=950;
+  async function draw(v){
+    var img=await logo();
+    function paint(c){
+      var y=40,breaks=[];
+      function font(s,bold){c.font=(bold?'700 ':'400 ')+s+'px Arial, sans-serif';}
+      function lines(t,max){
+        var out=[],line='';
+        String(t==null||t===''?'-':t).split(/\s+/).forEach(function(w){
+          while(c.measureText(w).width>max&&w.length>1){var k=w.length-1;while(k>1&&c.measureText(w.slice(0,k)).width>max)k--;if(line){out.push(line);line='';}out.push(w.slice(0,k));w=w.slice(k);}
+          var s=line?line+' '+w:w;if(c.measureText(s).width<=max)line=s;else{out.push(line);line=w;}
+        });
+        out.push(line);return out;
+      }
+      function text(t,x,yy,s,bold,col,align,max){font(s,bold);c.fillStyle=col||'#111';c.textAlign=align||'left';var l=lines(t,max||R-L);l.forEach(function(q,i){c.fillText(q,x,yy+i*s*1.3);});return l.length*s*1.3;}
+      function rule(col,h){c.fillStyle=col||'#e5e7eb';c.fillRect(L,y,R-L,h||2);}
+      /* header */
+      var x=L,top=y;
+      if(img){var k=Math.min(110/img.width,110/img.height);c.drawImage(img,L,top,img.width*k,img.height*k);x=L+130;}
+      var yy=top+34;
+      yy+=text(v.gym,x,yy,34,true,'#111','left',560-x+L);
+      [v.addr,v.contact,v.gst].forEach(function(t){if(t)yy+=text(t,x,yy,19,false,'#555','left',620-x+L);});
+      text('INVOICE',R,top+34,34,true,'#f97316','right');
+      text('Bill ID: '+v.id,R,top+72,20,true,'#111','right');
+      text('Date: '+v.date,R,top+100,20,false,'#555','right');
+      y=Math.max(yy,top+120)+6;rule('#f97316',4);y+=36;
+      /* member */
+      text('BILLED TO',L,y,17,true,'#6b7280');y+=30;
+      y+=text(v.name,L,y,26,true);
+      y+=text('Member ID: '+v.mid+'     Mobile: '+v.mobile,L,y,20,false,'#555')+14;
+      breaks.push(y);
+      /* table helper */
+      function table(head,cols,rows){
+        function header(){c.fillStyle='#f3f4f6';c.fillRect(L,y,R-L,40);cols.forEach(function(q,i){text(head[i],q[0],y+27,17,true,'#374151',q[2]);});y+=40;}
+        header();
+        rows.forEach(function(r){
+          var h=0;r.forEach(function(t,i){h=Math.max(h,text(t,cols[i][0],y+30,20,false,'#111',cols[i][2],cols[i][1]));});
+          y+=h+20;rule();breaks.push(y+2);y+=2;
+        });
+        y+=22;
+      }
+      table(['MEMBERSHIP PLAN','START DATE','EXPIRY DATE','AMOUNT'],[[L+12,380,'left'],[470,160,'left'],[640,160,'left'],[R-12,140,'right']],
+        v.d.items.map(function(i){return [i.plan,i.start,i.expiry,money(i.amt)];}));
+      if(v.d.charges.length)table(['ADDITIONAL CHARGE','AMOUNT'],[[L+12,640,'left'],[R-12,180,'right']],v.d.charges.map(function(q){return [q.desc,money(q.amount)];}));
+      /* totals */
+      function total(label,val,bg,col,bold){
+        if(bg){c.fillStyle=bg;c.fillRect(500,y,R-500,48);}
+        text(label,516,y+32,bold?23:20,bold,col||'#374151');text(val,R-12,y+32,bold?23:20,true,col||'#111','right');y+=48;
+      }
+      total('Subtotal',money(v.sub));
+      total('Discount','- '+money(v.d.discount));
+      total('Total Payable',money(v.b.Payable),'#f3f4f6','#111',true);
+      total('Total Paid',money(v.b.Paid),'#dcfce7','#15803d',true);
+      total('Balance Due',money(v.b.Pending),'#fee2e2','#b91c1c',true);
+      y+=16;
+      text('Payment Status: '+v.status,R,y+10,22,true,v.status==='PAID'?'#15803d':'#b91c1c','right');y+=48;breaks.push(y);
+      /* payments */
+      text('PAYMENT HISTORY',L,y,17,true,'#6b7280');y+=16;
+      if(v.pays.length)table(['DATE','RECEIPT','MODE','REFERENCE','AMOUNT'],[[L+12,140,'left'],[210,150,'left'],[380,140,'left'],[540,240,'left'],[R-12,150,'right']],
+        v.pays.map(function(p){return [p.date,p.id,p.mode,p.ref,money(p.amt)];}));
+      else{y+=30;text('No payments recorded',L,y,20,false,'#6b7280');y+=30;}
+      breaks.push(y);
+      rule();y+=40;
+      text('Thank you for choosing '+v.gym+'!',W/2,y,22,true,'#111','center');y+=32;
+      text('This is a computer-generated bill.',W/2,y,17,false,'#6b7280','center');y+=40;
+      breaks.push(y);
+      return {h:Math.ceil(y),breaks:breaks};
+    }
+    var cv=document.createElement('canvas');cv.width=W;cv.height=10;
+    var size=paint(cv.getContext('2d'));
+    cv.height=size.h;
+    var c=cv.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,W,size.h);paint(c);
+    /* cut into A4 pages, only between rows */
+    var PH=Math.floor(W*297/210),pages=[],from=0;
+    while(from<size.h){
+      var to=size.h;
+      if(to-from>PH){var fit=size.breaks.filter(function(q){return q>from&&q<=from+PH-30;});to=Math.floor(fit.length?Math.max.apply(null,fit):from+PH-30);}
+      var pg=document.createElement('canvas');pg.width=W;pg.height=PH;
+      var g=pg.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,W,PH);g.drawImage(cv,0,from,W,to-from,0,from?30:0,W,to-from);
+      pages.push(pg);from=to;
+    }
+    return {full:cv,pages:pages};
+  }
+  function blob(cv,type){return new Promise(function(ok,no){cv.toBlob(function(b){b?ok(b):no(new Error('Could not create the file'));},type,0.93);});}
+  async function pdfBlob(pages){
+    var enc=new TextEncoder(),parts=[],off=[],len=0,kids=[],count=2+pages.length*3;
+    function put(x){var b=typeof x==='string'?enc.encode(x):x;parts.push(b);len+=b.length;}
+    function obj(i,body){off[i]=len;put(i+' 0 obj\n'+body+'\nendobj\n');}
+    put('%PDF-1.4\n');obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+    for(var k=0;k<pages.length;k++)kids.push((3+k*3)+' 0 R');
+    obj(2,'<< /Type /Pages /Kids ['+kids.join(' ')+'] /Count '+pages.length+' >>');
+    for(var i=0;i<pages.length;i++){
+      var po=3+i*3,jpg=new Uint8Array(await (await blob(pages[i],'image/jpeg')).arrayBuffer()),s='q 595 0 0 842 0 0 cm /I Do Q';
+      obj(po,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /XObject << /I '+(po+1)+' 0 R >> >> /Contents '+(po+2)+' 0 R >>');
+      off[po+1]=len;put((po+1)+' 0 obj\n<< /Type /XObject /Subtype /Image /Width '+pages[i].width+' /Height '+pages[i].height+' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '+jpg.length+' >>\nstream\n');put(jpg);put('\nendstream\nendobj\n');
+      obj(po+2,'<< /Length '+s.length+' >>\nstream\n'+s+'\nendstream');
+    }
+    var xr=len,t='xref\n0 '+(count+1)+'\n0000000000 65535 f \n';
+    for(var j=1;j<=count;j++)t+=String(off[j]).padStart(10,'0')+' 00000 n \n';
+    put(t+'trailer\n<< /Size '+(count+1)+' /Root 1 0 R >>\nstartxref\n'+xr+'\n%%EOF');
+    return new Blob(parts,{type:'application/pdf'});
+  }
+  function message(v){
+    var o=['*'+v.gym+'*'];if(v.addr)o.push(v.addr);if(v.contact)o.push(v.contact);
+    o.push('','*Membership Bill '+v.id+'*','Date: '+v.date,'Member: '+v.name+' ('+v.mid+')','Mobile: '+v.mobile,'','*Membership Plans*');
+    v.d.items.forEach(function(i){o.push('• '+i.plan+' – '+money(i.amt),'  '+i.start+' to '+i.expiry);});
+    if(v.d.charges.length){o.push('','*Additional Charges*');v.d.charges.forEach(function(q){o.push('• '+q.desc+' – '+money(q.amount));});}
+    o.push('','Subtotal: '+money(v.sub),'Discount: '+money(v.d.discount),'*Total Payable: '+money(v.b.Payable)+'*','Total Paid: '+money(v.b.Paid),'*Balance Due: '+money(v.b.Pending)+'*','Status: '+v.status,'','*Payment History*');
+    if(v.pays.length)v.pays.forEach(function(p){o.push('• '+p.date+' – '+money(p.amt)+' – '+p.mode+(p.ref!=='-'?' (Ref: '+p.ref+')':''));});else o.push('No payments recorded');
+    o.push('','Thank you for choosing '+v.gym+'!');
+    return o.join('\n');
+  }
+  function save(file){var u=URL.createObjectURL(file),a=document.createElement('a');a.href=u;a.download=file.name;document.body.appendChild(a);a.click();a.remove();setTimeout(function(){URL.revokeObjectURL(u);},60000);}
+  function wait(title){modal('<h3>'+esc(title)+'</h3><p class="mut" data-wait>Preparing…</p><div class="gap end"><button class="btn g" onclick="closeM()">Close</button></div>',true);return document.querySelector('[data-wait]');}
+  async function build(id){var v=await data(id),c=await draw(v);return {v:v,c:c};}
+  function fail(e){toast('Could not prepare the bill: '+(e.message||e),1);}
+
+  window.MBX.view=async function(id){
+    var w=wait('Membership Bill – '+id),x;
+    try{x=await build(id);}catch(e){return fail(e);}
+    if(!w.isConnected)return;
+    var v=x.v,btn=function(act,label,cls){return '<button class="btn '+cls+'" onclick="MBX.'+act+'(\''+esc(id)+'\')">'+label+'</button>';};
+    modal('<div class="bar"><h3 style="margin:0">Membership Bill – '+esc(id)+'</h3><button class="btn sm g" onclick="viewMember(\''+v.mid+'\')">&larr; Back to profile</button></div>'
+      +'<img alt="Bill" src="'+x.c.full.toDataURL('image/png')+'" style="display:block;width:100%;border:1px solid #e5e7eb;margin:12px 0">'
+      +(v.pays.length?'<div class="gap" style="flex-wrap:wrap;margin-bottom:10px">'+v.pays.map(function(p){return '<button class="btn sm g" onclick="receipt(\''+esc(p.id)+'\')">Receipt '+esc(p.id)+'</button>';}).join('')+'</div>':'')
+      +'<div class="gap end" style="flex-wrap:wrap"><button class="btn g" onclick="closeM()">Close</button>'+btn('pay','Payment Received','k')+btn('print','&#128424; Print','g')+btn('pdf','Download PDF','g')+btn('wa','WhatsApp','w')+btn('edit','Edit','')+'</div>',true);
+  };
+  window.MBX.print=async function(id){
+    try{var x=await build(id);
+      doPrint(x.c.pages.map(function(p,i){return '<img src="'+p.toDataURL('image/jpeg',0.93)+'" style="display:block;width:100%;max-height:100vh;object-fit:contain'+(i?';page-break-before:always':'')+'">';}).join(''));
+    }catch(e){fail(e);}
+  };
+  window.MBX.pdf=async function(id){
+    try{var x=await build(id);save(new File([await pdfBlob(x.c.pages)],id+'.pdf',{type:'application/pdf'}));}catch(e){fail(e);}
+  };
+  window.MBX.wa=async function(id){
+    var w=wait('Share Membership Bill – '+id);
+    try{
+      var x=await build(id),v=x.v,msg=message(v);
+      /* files are made BEFORE the tap: Android only allows sharing directly from a tap */
+      var pdf=new File([await pdfBlob(x.c.pages)],id+'.pdf',{type:'application/pdf'}),png=new File([await blob(x.c.full,'image/png')],id+'.png',{type:'image/png'});
+      if(!w.isConnected)return;
+      var num=String(v.wa).replace(/\D/g,'');if(num.length===10)num=CC+num;
+      var share=function(f){
+        if(!(navigator.canShare&&navigator.canShare({files:[f]}))){save(f);return toast('This browser cannot share files. File downloaded – attach it in WhatsApp.',1);}
+        navigator.share({files:[f],text:msg}).catch(function(e){if(e&&e.name==='AbortError')return;save(f);toast('Sharing failed. File downloaded – attach it in WhatsApp.',1);});
+      };
+      modal('<h3>Share Membership Bill – '+esc(id)+'</h3><p class="mut">'+esc(v.name)+(num?' · +'+esc(num):'')+'</p>'
+        +'<img alt="Preview" src="'+x.c.full.toDataURL('image/jpeg',0.8)+'" style="display:block;max-width:100%;max-height:36vh;margin:0 auto 12px;border:1px solid #e5e7eb">'
+        +'<div class="grid"><button class="btn w" data-s="pdf">Share PDF</button><button class="btn w" data-s="png">Share Image</button><button class="btn w" data-s="msg">Send bill details as message</button><button class="btn g" data-s="dl">Download PDF</button></div>'
+        +'<p class="mut" style="font-size:13px">For Share, choose WhatsApp or WhatsApp Business, then select the member.</p><div class="gap end"><button class="btn g" onclick="closeM()">Close</button></div>',true);
+      document.querySelector('#modalRoot .md').addEventListener('click',function(e){
+        var k=e.target.getAttribute('data-s');if(!k)return;
+        if(k==='pdf')share(pdf);else if(k==='png')share(png);else if(k==='dl')save(pdf);
+        else{var SL=String.fromCharCode(47);window.open('https:'+SL+SL+'wa.me'+SL+num+'?text='+encodeURIComponent(msg),'_blank');}
+      });
+    }catch(e){fail(e);}
+  };
+}
+
+/* ---------- Edit Member : editable Member ID (Super Admin only) ---------- */
+var _mf=window.memberForm;
+window.memberForm=function(id){
+  var r=_mf.apply(this,arguments);
+  var g=document.querySelector('#modalRoot .md .grid');
+  if(id&&g&&typeof ME!=='undefined'&&ME&&ME.Role==='Super Admin'&&!document.getElementById('mid_new'))
+    g.insertAdjacentHTML('afterbegin','<div class="full"><label>Member ID</label><input id="mid_new" maxlength="13" autocomplete="off" data-old="'+esc(id)+'" value="'+esc(id)+'"></div>');
+  return r;
+};
+var _sm=window.saveMember,BUSY=false;
+window.saveMember=async function(id){
+  var el=document.getElementById('mid_new');
+  if(!id||!el||el.getAttribute('data-old')!==id)return _sm.apply(this,arguments);
+  var nid=el.value.trim().toUpperCase();
+  if(nid===id)return _sm.apply(this,arguments);
+  if(!/^[A-Z]{1,6}-?\d{1,6}$/.test(nid))return toast('Member ID must be letters followed by numbers, for example GYM-0051',1);
+  if(DB.members.some(function(m){return m.MemberID!==id&&String(m.MemberID).toUpperCase()===nid;}))return toast('Member ID '+nid+' is already used',1);
+  if(!val(MF)||BUSY)return;
+  if(!window.confirm('Change Member ID '+id+' to '+nid+'? All bills, payments, attendance and documents will move to the new ID.'))return;
+  BUSY=true;
+  try{
+    await call('changeMemberId',{oldId:id,newId:nid});
+    el.setAttribute('data-old',nid);
+    var title=document.querySelector('#modalRoot .md h3');if(title)title.textContent='Edit Member '+nid;
+    var btn=document.querySelector('#modalRoot button[onclick^="saveMember("]');if(btn)btn.setAttribute('onclick',"saveMember('"+nid+"')");
+    toast('Member ID changed to '+nid);
+    await _sm.call(this,nid);
+  }catch(e){}finally{BUSY=false;}
+};
+})();
+</script>
 </body>
 </html>
