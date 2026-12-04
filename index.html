@@ -1465,7 +1465,7 @@ function loadBills(id){
   INF[id]=p;return p;
 }
 var _c2=window.call;
-window.call=async function(a,p,o){var r=await _c2(a,p,o);if(/^(addPayment|renew|saveMember|editPayment|editBill|deleteMember|deletePayment)$/.test(a))BL={};return r;};
+window.call=async function(a,p,o){var r=await _c2(a,p,o);if(/^(addPayment|renew|saveMember|editPayment|editBill|deleteMember|deletePayment|saveBillFull|deleteBill)$/.test(a))BL={};return r;};
 
 /* ---------- Record Payment / Add Payment / Collect : outstanding bills + allocation choice ---------- */
 async function billUI(){
@@ -1982,6 +1982,142 @@ if(window.MBX){
       text:'Membership bill '+billId+' from '+GYM},function(){_bw(billId);});
   };
 }
+})();
+</script>
+<script>
+/* ===== MEMBERSHIP BILL : FULL EDIT + DELETE (added - nothing existing is changed) ===== */
+(function(){
+if(!window.MBX||!window.MBM)return;
+var F=null;
+var st=document.createElement('style');
+st.textContent='.ebr{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,.9fr) minmax(0,1.1fr) minmax(0,1.1fr) auto;gap:8px;align-items:end;margin-bottom:8px}.ebr.c{grid-template-columns:minmax(0,2.4fr) minmax(0,1fr) auto}'
+ +'@media(max-width:700px){.ebr,.ebr.c{grid-template-columns:1fr 1fr}.ebr>div:first-child{grid-column:1/-1}}';
+document.head.appendChild(st);
+var r2=function(v){return Math.round(n(v)*100)/100;};
+function allowed(){if(typeof can==='function'&&!can('members','edit')){toast('Access denied – your role cannot change memberships',1);return false;}return true;}
+function details(id){return call('getBillDetails',{billId:id},{quiet:1});}
+function el(id){return document.getElementById(id);}
+
+/* ---------- add "Delete" to the Membership History action menu ---------- */
+var _mbm=window.MBM;
+window.MBM=function(btn){
+  _mbm.apply(this,arguments);
+  var m=document.querySelector('.mbMenu');if(!m||m.querySelector('[data-act=del]'))return;
+  m.insertAdjacentHTML('beforeend','<hr><button type="button" data-act="del" style="color:var(--bad,#dc2626)"><span>&#128465;</span>Delete</button>');
+  var r=m.getBoundingClientRect();if(r.bottom>innerHeight-8)m.style.top=Math.max(8,innerHeight-r.height-8)+'px';
+};
+
+window.MBX.del=async function(id){
+  if(!allowed())return;
+  var d;try{d=await details(id);}catch(e){return toast(e.message,1);}
+  var mid=d.bill.MemberID;
+  if(d.allocs.length){
+    modal('<h3>Cannot delete '+esc(id)+' yet</h3><p>Payments are linked to this bill. Delete or edit them first (Fees &amp; Payments &gt; ⋮ &gt; Edit/Delete).</p><ul>'
+      +d.allocs.map(function(a){return '<li>'+esc(a.PaymentID)+' · '+esc(a.Date)+' · '+money(a.Amount)+'</li>';}).join('')
+      +'</ul><div class="gap end"><button class="btn g" onclick="viewMember(\''+mid+'\')">Back to profile</button></div>');
+    return;
+  }
+  if(d.onlyBill)return toast('This is the only membership bill of this member, so it cannot be deleted. Edit it instead.',1);
+  ask('Delete membership bill <b>'+esc(id)+'</b> ('+esc(d.bill.Plan)+', '+money(d.bill.Payable)+')?'+(d.isLast?' The previous membership will become the current one.':'')+' This cannot be undone.',async function(){
+    try{await call('deleteBill',{billId:id});toast('Membership bill deleted');V[page]();viewMember(mid);}catch(e){}
+  });
+};
+
+/* ---------- full edit form, filled with the saved details ---------- */
+function planOptions(sel){
+  var names=DB.plans.filter(function(p){return p.Status!=='Inactive';}).map(function(p){return p.Name;});
+  if(names.indexOf(sel)<0)names.unshift(sel);
+  return names.map(function(x){return '<option'+(x===sel?' selected':'')+'>'+esc(x)+'</option>';}).join('');
+}
+function totals(){
+  var fees=r2(F.items.reduce(function(s,i){return s+n(i.amt);},0)+F.charges.reduce(function(s,c){return s+n(c.amount);},0));
+  return {fees:fees,pay:r2(fees-n(el('eb_disc').value))};
+}
+function calc(){
+  var t=totals(),paid=n(F.d.bill.Paid);
+  el('eb_fees').value=t.fees;el('eb_final').value=t.pay;el('eb_pend').value=r2(t.pay-paid);
+}
+function draw(){
+  el('eb_items').innerHTML=F.items.map(function(l,i){return '<div class="ebr">'
+    +'<div><label>Plan</label><select data-i="'+i+'" data-k="plan">'+planOptions(l.plan)+'</select></div>'
+    +'<div><label>Amount (₹)</label><input type="number" min="0" step="any" data-i="'+i+'" data-k="amt" value="'+esc(l.amt)+'"></div>'
+    +'<div><label>Start</label><input type="date" data-i="'+i+'" data-k="start" value="'+esc(l.start)+'"></div>'
+    +'<div><label>Expiry</label><input type="date" data-i="'+i+'" data-k="expiry" value="'+esc(l.expiry)+'"></div>'
+    +'<div><button type="button" class="btn sm r" data-rm="'+i+'"'+(F.items.length<2?' disabled':'')+'>&#10005;</button></div></div>';}).join('');
+  el('eb_charges').innerHTML=F.charges.map(function(c,i){return '<div class="ebr c">'
+    +'<div><label>Charge description</label><input maxlength="60" data-c="'+i+'" data-k="desc" value="'+esc(c.desc)+'"></div>'
+    +'<div><label>Amount (₹)</label><input type="number" min="0" step="any" data-c="'+i+'" data-k="amount" value="'+esc(c.amount)+'"></div>'
+    +'<div><button type="button" class="btn sm r" data-rmc="'+i+'">&#10005;</button></div></div>';}).join('')||'<p class="mut">No additional charges.</p>';
+  calc();
+}
+function mainDates(){
+  var s=F.items.map(function(i){return i.start;}).sort()[0],e=F.items.map(function(i){return i.expiry;}).sort().pop();
+  if(s)el('eb_start').value=s;if(e)el('eb_exp').value=e;
+}
+window.MBX.edit=async function(id){
+  if(!allowed())return;
+  var d;try{d=await details(id);}catch(e){return toast(e.message,1);}
+  var b=d.bill,mid=b.MemberID;
+  F={d:d,items:d.items.map(function(x){return Object.assign({},x);}),charges:d.charges.map(function(x){return Object.assign({},x);})};
+  modal('<h3>Edit Membership Bill – '+esc(id)+'</h3><p class="mut">'+esc(mem(mid).Name)+' ('+esc(mid)+')'+(d.isLast?' · current membership':' · older membership')+'</p>'
+   +(d.exact?'':'<p class="mut">The plan-wise breakup was not saved for this bill, so it is shown as one line with the saved amount.</p>')
+   +'<h4>Membership Plans</h4><div id="eb_items"></div><button type="button" class="btn sm k" id="eb_addp">+ Add Plan</button>'
+   +'<h4 style="margin-top:14px">Additional Charges</h4><div id="eb_charges"></div><button type="button" class="btn sm k" id="eb_addc">+ Add Charge</button>'
+   +'<div class="grid" style="margin-top:14px">'
+   +'<div><label>Start Date *</label><input type="date" id="eb_start" value="'+esc(b.StartDate)+'"></div><div><label>Expiry Date *</label><input type="date" id="eb_exp" value="'+esc(b.ExpiryDate)+'"></div>'
+   +'<div><label>Total Fees</label><input id="eb_fees" readonly></div><div><label>Discount</label><input type="number" min="0" step="any" id="eb_disc" value="'+esc(d.discount)+'"></div>'
+   +'<div><label>Payable (this bill)</label><input id="eb_final" readonly></div><div><label>Already Paid</label><input readonly value="'+esc(b.Paid)+'"></div>'
+   +'<div><label>Pending (this bill)</label><input id="eb_pend" readonly></div></div>'
+   +'<h4 style="margin-top:14px">Linked Payments</h4>'+(d.allocs.length?'<ul>'+d.allocs.map(function(a){return '<li>'+esc(a.PaymentID)+' · '+esc(a.Date)+' · '+money(a.Amount)+'</li>';}).join('')+'</ul>':'<p class="mut">No payments.</p>')
+   +'<p class="mut">Editing a bill never creates a payment. Use Payment Received to collect money.</p>'
+   +'<div class="gap end"><button class="btn g" onclick="viewMember(\''+mid+'\')">Cancel</button><button class="btn" id="eb_save">Save Changes</button></div>',true);
+  var md=document.querySelector('#modalRoot .md');
+  md.addEventListener('input',function(e){
+    var t=e.target,k=t.getAttribute('data-k'),i=t.getAttribute('data-i'),c=t.getAttribute('data-c');
+    if(i!==null){F.items[i][k]=t.value;if(k==='start'||k==='expiry')mainDates();}
+    if(c!==null)F.charges[c][k]=t.value;
+    calc();
+  });
+  md.addEventListener('change',function(e){
+    var t=e.target,i=t.getAttribute('data-i');
+    if(i!==null&&t.getAttribute('data-k')==='plan'){
+      var p=DB.plans.find(function(x){return x.Name===t.value;}),l=F.items[i];l.plan=t.value;
+      if(p){l.amt=n(p.Price);if(l.start)l.expiry=addDur(l.start,n(p.Duration),p.Unit);}
+      draw();mainDates();
+    }
+  });
+  md.addEventListener('click',function(e){
+    var t=e.target,rm=t.getAttribute('data-rm'),rc=t.getAttribute('data-rmc');
+    if(rm!==null&&F.items.length>1){F.items.splice(rm,1);draw();mainDates();}
+    else if(rc!==null){F.charges.splice(rc,1);draw();}
+    else if(t.id==='eb_addp'){var last=F.items[F.items.length-1];F.items.push(Object.assign({},last));draw();}
+    else if(t.id==='eb_addc'){F.charges.push({desc:'',amount:''});draw();}
+  });
+  el('eb_save').onclick=async function(){
+    var btn=this,t=totals(),s=el('eb_start').value,x=el('eb_exp').value,disc=n(el('eb_disc').value);
+    if(!s||!x||x<s)return toast('Enter valid start and expiry dates',1);
+    if(disc<0||disc>t.fees)return toast('Discount must be between 0 and the total fees',1);
+    if(t.pay<n(b.Paid)-0.005)return toast('Payable cannot be less than the amount already paid '+money(b.Paid),1);
+    btn.disabled=true;
+    try{await call('saveBillFull',{billId:id,start:s,expiry:x,discount:disc,items:F.items,charges:F.charges});toast('Membership bill updated');V[page]();viewMember(mid);}
+    catch(e){btn.disabled=false;}
+  };
+  draw();
+};
+
+/* ---------- bill view : show the same saved breakup as the edit form ---------- */
+var _view=window.MBX.view;
+window.MBX.view=async function(id){
+  _view.apply(this,arguments);
+  var md=document.querySelector('#modalRoot .md'),h=md&&md.querySelector('h3 ~ h3, .grid ~ h3');if(!h)return;
+  var d;try{d=await details(id);}catch(e){return;}
+  if(!md.isConnected)return;
+  var row=function(a,b){return '<tr><td>'+a+'</td><td style="text-align:right">'+b+'</td></tr>';};
+  h.insertAdjacentHTML('beforebegin','<h3 style="margin-top:18px">Bill breakup</h3><div class="tw"><table><tbody>'
+    +d.items.map(function(i){return row(esc(i.plan)+' <small class="mut">'+esc(i.start)+' → '+esc(i.expiry)+'</small>',money(i.amt));}).join('')
+    +d.charges.map(function(c){return row(esc(c.desc),money(c.amount));}).join('')
+    +row('Discount','- '+money(d.discount))+row('<b>Payable</b>','<b>'+money(d.bill.Payable)+'</b>')+'</tbody></table></div>');
+};
 })();
 </script>
 </body>
