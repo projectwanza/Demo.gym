@@ -2344,7 +2344,7 @@ window.memberForm=function(id){
   var r=_mf.apply(this,arguments);
   var g=document.querySelector('#modalRoot .md .grid');
   if(id&&g&&typeof ME!=='undefined'&&ME&&ME.Role==='Super Admin'&&!document.getElementById('mid_new'))
-    g.insertAdjacentHTML('afterbegin','<div class="full"><label>Member ID</label><input id="mid_new" maxlength="13" autocomplete="off" data-old="'+esc(id)+'" value="'+esc(id)+'"></div>');
+    g.insertAdjacentHTML('afterbegin','<div class="full"><label>Member ID</label><input id="mid_new" maxlength="17" autocomplete="off" data-old="'+esc(id)+'" value="'+esc(id)+'"></div>');
   return r;
 };
 var _sm=window.saveMember,BUSY=false;
@@ -2353,7 +2353,7 @@ window.saveMember=async function(id){
   if(!id||!el||el.getAttribute('data-old')!==id)return _sm.apply(this,arguments);
   var nid=el.value.trim().toUpperCase();
   if(nid===id)return _sm.apply(this,arguments);
-  if(!/^[A-Z]{1,6}-?\d{1,6}$/.test(nid))return toast('Member ID must be letters followed by numbers, for example GYM-0051',1);
+  if(!/^[A-Z]{1,10}-?\d{1,6}$/.test(nid))return toast('Member ID must be letters followed by numbers, for example GYM-0051',1);
   if(DB.members.some(function(m){return m.MemberID!==id&&String(m.MemberID).toUpperCase()===nid;}))return toast('Member ID '+nid+' is already used',1);
   if(!val(MF)||BUSY)return;
   if(!window.confirm('Change Member ID '+id+' to '+nid+'? All bills, payments, attendance and documents will move to the new ID.'))return;
@@ -2366,6 +2366,74 @@ window.saveMember=async function(id){
     toast('Member ID changed to '+nid);
     await _sm.call(this,nid);
   }catch(e){}finally{BUSY=false;}
+};
+})();
+</script>
+<script>
+/* ===== MEMBER ID ON ADD / CONVERT LEAD / EDIT (added - nothing existing is changed) ===== */
+(function(){
+var RE=/^[A-Z]{1,10}-?\d{1,6}$/;
+function norm(s){var t=String(s||'').toUpperCase().replace(/\s+/g,''),m=t.match(/^([A-Z]+)-?(\d+)$/);return m?m[1]+parseInt(m[2],10):t;}
+function taken(id,except){return DB.members.some(function(m){return m.MemberID!==except&&norm(m.MemberID)===norm(id);});}
+function problem(id,except){return !id?'Member ID is required':!RE.test(id)?'Member ID must be letters followed by numbers, for example GYM-0051':taken(id,except)?'Member ID '+id+' is already used':'';}
+function get(i){return document.getElementById(i);}
+function hint(el,except){
+  var h=el.parentNode.querySelector('small'),id=el.value.trim().toUpperCase(),e=problem(id,except);
+  h.textContent=e||(el.getAttribute('data-auto')===id?'Next available ID. You can change it.':'ID is available.');
+  h.style.color=e?'var(--bad,#dc2626)':'';
+}
+
+var _mf=window.memberForm;
+window.memberForm=function(id){
+  var r=_mf.apply(this,arguments);
+  var g=document.querySelector('#modalRoot .md .grid');if(!g)return r;
+  if(!id){   /* Add New Member and Convert Lead */
+    if(get('mid_add'))return r;
+    g.insertAdjacentHTML('afterbegin','<div class="full"><label>Member ID *</label><input id="mid_add" maxlength="17" autocomplete="off" placeholder="Getting next ID…"><small class="mut" style="display:block"></small></div>');
+    var el=get('mid_add');
+    el.oninput=function(){el.setAttribute('data-typed','1');hint(el);};
+    call('peekMemberId',{},{quiet:1}).then(function(d){
+      if(!el.isConnected)return;
+      el.placeholder='';el.setAttribute('data-auto',d.memberId);
+      if(!el.getAttribute('data-typed')){el.value=d.memberId;hint(el);}
+    }).catch(function(){el.placeholder='Type a Member ID';});
+  }else{
+    var ed=get('mid_new');
+    if(ed){   /* Super Admin: the editable field already exists, add live checking */
+      ed.parentNode.querySelector('label').textContent='Member ID *';
+      ed.insertAdjacentHTML('afterend','<small class="mut" style="display:block"></small>');
+      ed.oninput=function(){hint(ed,id);};
+    }else if(!get('mid_ro'))
+      g.insertAdjacentHTML('afterbegin','<div class="full"><label>Member ID</label><input id="mid_ro" readonly value="'+esc(id)+'"><small class="mut" style="display:block">Only the Super Admin can change it.</small></div>');
+  }
+  return r;
+};
+
+/* check before the existing save code runs */
+var _sm=window.saveMember;
+window.saveMember=function(id){
+  var el=get(id?'mid_new':'mid_add');
+  if(el){
+    var v=el.value.trim().toUpperCase();
+    if(id&&v===String(id).toUpperCase()){el.value=id;return _sm.apply(this,arguments);}   /* ID not changed */
+    var e=problem(v,id||undefined);
+    if(e){toast(e,1);el.focus();return Promise.resolve();}
+    el.value=v;
+  }
+  return _sm.apply(this,arguments);
+};
+
+/* send the chosen ID with a new member. An untouched proposal is not sent, so the server gives the next free ID. */
+var _c=window.call;
+window.call=async function(a,p,o){
+  var el=get('mid_add'),shown='';
+  if(a==='saveMember'&&el&&p&&p.m&&!p.m.MemberID){
+    shown=el.value.trim().toUpperCase();
+    if(shown!==el.getAttribute('data-auto'))p=Object.assign({},p,{newMemberId:shown});
+  }
+  var r=await _c.call(this,a,p,o);
+  if(shown&&r&&r.memberId&&r.memberId!==shown)setTimeout(function(){toast('Member saved with ID '+r.memberId+' ('+shown+' was taken meanwhile)');},300);
+  return r;
 };
 })();
 </script>
