@@ -290,7 +290,7 @@ function printRep(){if(!RPT.rows.length)return toast('Run a report first',1);doP
 /* ===== init ===== */
 $('#nav').innerHTML=NAV.map(x=>`<a data-p="${x[0]}" onclick="go('${x[0]}')"><span>${x[2]}</span>${x[1]}</a>`).join('');
 $('#dt').textContent=new Date().toDateString();
-function startApp(first){call('bootstrap').then(()=>go(first||'dashboard')).catch(()=>{$('#view').innerHTML='<div class="card">Could not load data. Run setup() once in the Apps Script editor and redeploy.</div>';});}
+function startApp(first){call('bootstrap').then(()=>go(first||'dashboard')).catch(e=>{$('#view').innerHTML='<div class="card">Could not load data. Run setup() once in the Apps Script editor and redeploy.'+(e&&e.message?'<br><b style="color:#dc2626">Reason: '+esc(e.message)+'</b>':'')+'</div>';});}
 </script>
 <script>
 /* ===== SETTINGS + LOGIN + ACCESS CONTROL MODULE (added) ===== */
