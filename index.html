@@ -458,6 +458,7 @@ async function ci(kind){var r=await call(kind==='in'?'checkIn':'checkOut',{query
   toast(r.message);gid('ci_q').value='';dirty=true;ciLog();if(ATTD===DB.today)loadAtt();gid('ci_q').focus();}
 
 window.GM={tab:function(t){TAB=t;draw();},pickLogo:pickLogo,rmLogo:rmLogo,saveProfile:saveProfile,saveAtt:saveAtt,savePerms:savePerms,userForm:userForm,saveUser:saveUser,delUser:delUser,saveFin:saveFin,chgPw:chgPw,logout:logout,ci:ci,ciPh:ciPh};
+window.GM_isSA=function(){return !!ME&&ME.Role==='Super Admin';};
 
 /* ---- start: show login first (existing app only loads after a successful login) ---- */
 splash();TOK=store.get();
@@ -2343,8 +2344,10 @@ var _mf=window.memberForm;
 window.memberForm=function(id){
   var r=_mf.apply(this,arguments);
   var g=document.querySelector('#modalRoot .md .grid');
-  if(id&&g&&typeof ME!=='undefined'&&ME&&ME.Role==='Super Admin'&&!document.getElementById('mid_new'))
-    g.insertAdjacentHTML('afterbegin','<div class="full"><label>Member ID</label><input id="mid_new" maxlength="17" autocomplete="off" data-old="'+esc(id)+'" value="'+esc(id)+'"></div>');
+  if(id&&g&&window.GM_isSA&&window.GM_isSA()&&!document.getElementById('mid_new')){
+    var h1='<div><label>Member ID</label><input id="mid_new" maxlength="17" autocomplete="off" data-old="'+esc(id)+'" value="'+esc(id)+'"></div>',n1=document.getElementById('f_Name'),c1=n1&&n1.parentNode;
+    if(c1&&c1.parentNode===g)c1.insertAdjacentHTML('beforebegin',h1);else g.insertAdjacentHTML('afterbegin',h1);
+  }
   return r;
 };
 var _sm=window.saveMember,BUSY=false;
@@ -2376,10 +2379,10 @@ var RE=/^[A-Z]{1,10}-?\d{1,6}$/;
 function norm(s){var t=String(s||'').toUpperCase().replace(/\s+/g,''),m=t.match(/^([A-Z]+)-?(\d+)$/);return m?m[1]+parseInt(m[2],10):t;}
 function taken(id,except){return DB.members.some(function(m){return m.MemberID!==except&&norm(m.MemberID)===norm(id);});}
 function problem(id,except){return !id?'Member ID is required':!RE.test(id)?'Member ID must be letters followed by numbers, for example GYM-0051':taken(id,except)?'Member ID '+id+' is already used':'';}
-function get(i){return document.getElementById(i);}
+function putId(g,html){var n=get('f_Name'),c=n&&n.parentNode;if(c&&c.parentNode===g)c.insertAdjacentHTML('beforebegin',html);else g.insertAdjacentHTML('afterbegin',html);}
 function hint(el,except){
   var h=el.parentNode.querySelector('small'),id=el.value.trim().toUpperCase(),e=problem(id,except);
-  h.textContent=e||(el.getAttribute('data-auto')===id?'Next available ID. You can change it.':'ID is available.');
+  h.textContent=e||'';
   h.style.color=e?'var(--bad,#dc2626)':'';
 }
 
@@ -2389,7 +2392,7 @@ window.memberForm=function(id){
   var g=document.querySelector('#modalRoot .md .grid');if(!g)return r;
   if(!id){   /* Add New Member and Convert Lead */
     if(get('mid_add'))return r;
-    g.insertAdjacentHTML('afterbegin','<div class="full"><label>Member ID *</label><input id="mid_add" maxlength="17" autocomplete="off" placeholder="Getting next ID…"><small class="mut" style="display:block"></small></div>');
+    putId(g,'<div><label>Member ID *</label><input id="mid_add" maxlength="17" autocomplete="off" placeholder="Getting next ID…"><small class="mut" style="display:block"></small></div>');
     var el=get('mid_add');
     el.oninput=function(){el.setAttribute('data-typed','1');hint(el);};
     call('peekMemberId',{},{quiet:1}).then(function(d){
@@ -2404,7 +2407,7 @@ window.memberForm=function(id){
       ed.insertAdjacentHTML('afterend','<small class="mut" style="display:block"></small>');
       ed.oninput=function(){hint(ed,id);};
     }else if(!get('mid_ro'))
-      g.insertAdjacentHTML('afterbegin','<div class="full"><label>Member ID</label><input id="mid_ro" readonly value="'+esc(id)+'"><small class="mut" style="display:block">Only the Super Admin can change it.</small></div>');
+      putId(g,'<div><label>Member ID</label><input id="mid_ro" readonly value="'+esc(id)+'"><small class="mut" style="display:block">Only the Super Admin can change it.</small></div>');
   }
   return r;
 };
