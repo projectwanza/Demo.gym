@@ -93,6 +93,18 @@ input:focus{border-color:var(--acc);background:#fff;box-shadow:0 0 0 4px rgba(24
 .foot a{color:var(--acc);font-weight:800;text-decoration:none;letter-spacing:.4px}
 .foot a:hover,.foot a:active{text-decoration:underline}
 [hidden]{display:none!important}
+.pov{position:fixed;inset:0;background:rgba(2,6,23,.72);z-index:80;display:flex;align-items:flex-end;justify-content:center;overflow-y:auto}
+.pov[hidden]{display:none}
+.psheet{background:#fff;width:100%;max-width:460px;border-radius:26px 26px 0 0;padding:22px 20px calc(20px + env(safe-area-inset-bottom));max-height:94dvh;overflow-y:auto;animation:up .3s ease}
+.psheet h2{margin:0 0 4px;font-size:21px;letter-spacing:-.2px}
+.psheet .center{text-align:center}
+.prow{display:flex;justify-content:space-between;gap:14px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+.prow span{color:var(--mut)}.prow b{text-align:right;overflow-wrap:anywhere}
+.prow.tot{border-bottom:0;font-size:17px;padding-top:14px}.prow.tot b{color:var(--acc)}
+.pnote{background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:12px;padding:10px 12px;font-size:13px;margin:14px 0}
+.ptest{background:#fef3c7;color:#92400e;font-weight:700;font-size:12px;text-align:center;border-radius:8px;padding:6px;margin-bottom:12px}
+.pgo{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.prc{background:#f9fafb;border-radius:14px;padding:4px 14px;margin-top:14px}
 </style>
 </head>
 <body data-s="s1">
@@ -125,6 +137,7 @@ input:focus{border-color:var(--acc);background:#fff;box-shadow:0 0 0 4px rgba(24
           <div class="cell"><small>Plan</small><b id="plan">—</b></div>
           <div class="cell"><small>Expiry Date</small><b id="exp">—</b><em id="left"></em></div>
           <div class="cell" id="dueBox" style="grid-column:1/3"><small>Pending Payment</small><b id="due">—</b></div>
+          <div style="grid-column:1/3"><button class="btn ok" id="payBtn" hidden>PAY NOW</button></div>
         </div>
       </div>
       <div class="msg warn" id="blk"></div>
@@ -171,11 +184,13 @@ input:focus{border-color:var(--acc);background:#fff;box-shadow:0 0 0 4px rgba(24
       <p class="sub" id="alSub"></p>
       <div class="tm" id="alTm" hidden></div>
       <div class="ntcs" id="ntc4"></div>
+      <button class="btn ok" id="payBtn4" hidden style="margin-bottom:10px">PAY NOW</button>
       <div class="msg bad" id="e4"></div>
       <button class="btn dark" id="outBtn" hidden>CHECK OUT NOW</button>
       <button class="btn ghost" id="done2">OK</button>
     </section>
 
+    <div class="pov" id="payOv" hidden><div class="psheet" id="payBox"></div></div>
     <footer class="foot">Powered by <a href="https://wa.me/917449603147" target="_blank" rel="noopener noreferrer">WANZA MARKETING</a></footer>
   </main>
 </div>
@@ -800,6 +815,180 @@ window.addEventListener('pagehide', stopCam);
       if (d && d.repeat) done('We have your request', 'Our team already has your details and will contact you soon.');
       else done('Application submitted!', 'Thank you for applying. Our team will contact you soon.');
     }).catch(function (e) { busy('qaSend', false); msgq(e.message); });
+  }
+})();
+</script>
+<!-- =====================================================================
+     ONLINE PAYMENT (Attendance.html)  -  paste this WHOLE file content
+     right BEFORE the closing  </body>  tag (after the last </script>).
+     The 4 small edits (button, overlay, CSS) are listed in PATCHES.md.
+     ===================================================================== -->
+<script>
+(function () {
+  'use strict';
+  var RZP_JS = 'https://checkout.razorpay.com/v1/checkout.js';
+  var PDF_JS = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+  var ov = $('payOv'), box = $('payBox'), paying = false, paid = null;
+
+  function el(t, c, x) { var e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; }
+  function row(l, v, c) { var r = el('div', 'prow' + (c ? ' ' + c : '')); r.appendChild(el('span', '', l)); r.appendChild(el('b', '', v)); return r; }
+  function lib(src, ready) {
+    return new Promise(function (res, rej) {
+      if (ready()) return res();
+      var s = document.createElement('script'); s.src = src; s.onload = res;
+      s.onerror = function () { rej(new Error('Could not load a required component. Please check your internet connection and try again.')); };
+      document.head.appendChild(s);
+    });
+  }
+  function openP() { ov.hidden = false; document.body.style.overflow = 'hidden'; }
+  function closeP() { ov.hidden = true; document.body.style.overflow = ''; paying = false; }
+  function btn(label, cls, fn, id) { var b = el('button', 'btn ' + (cls || ''), label); if (id) b.id = id; b.onclick = fn; return b; }
+  function clear() { box.innerHTML = ''; }
+
+  /* ---------- show / hide the Pay Now buttons whenever a member is verified ---------- */
+  function payBtns(d) {
+    var show = !!(d && d.pay && d.pay.show), t = show ? '\uD83D\uDCB3 PAY NOW  \u00B7  ' + fMoney(d.pay.amount) : '';
+    $('payBtn').hidden = !show || !!d.already; $('payBtn4').hidden = !show || !d.already;
+    $('payBtn').textContent = t; $('payBtn4').textContent = t;
+  }
+  var _render = render;
+  render = function (d) { _render(d); payBtns(d); };
+  $('payBtn').onclick = $('payBtn4').onclick = function () { if (M && M.pay && M.pay.show) { summary(); openP(); } };
+
+  /* ---------- payment summary ---------- */
+  function summary() {
+    var p = M.pay; clear(); paying = false;
+    if (p.test) box.appendChild(el('div', 'ptest', 'TEST MODE \u2013 no real money will be charged'));
+    box.appendChild(el('h2', '', 'Payment Summary'));
+    box.appendChild(el('p', 'lead', 'Please review the details before you pay'));
+    box.appendChild(row('Gym Name', p.gym));
+    box.appendChild(row('Member Name', M.name));
+    box.appendChild(row('Member ID', M.id));
+    box.appendChild(row('Outstanding Amount', fMoney(p.amount)));
+    box.appendChild(row('Payment Amount', fMoney(p.amount)));
+    if (p.conv > 0) box.appendChild(row('Convenience Fee', fMoney(p.conv)));
+    box.appendChild(row('Total Payable Amount', fMoney(p.total), 'tot'));
+    box.appendChild(el('div', 'pnote', 'Payment collected by ' + p.business + ' on behalf of ' + p.gym + '.'));
+    var e = el('div', 'msg bad'); e.id = 'payE'; box.appendChild(e);
+    var g = el('div', 'pgo');
+    g.appendChild(btn('PAY ' + fMoney(p.total), 'ok', startPay, 'payGo'));
+    g.appendChild(btn('CANCEL', 'ghost', closeP));
+    box.appendChild(g);
+    box.appendChild(el('p', 'hint', '\uD83D\uDD12 Secure payment by Razorpay \u00B7 UPI, cards, net banking, wallets'));
+  }
+
+  /* ---------- create order -> Razorpay Checkout ---------- */
+  function startPay() {
+    if (paying) return; paying = true; msg('payE', ''); busy('payGo', true, 'PLEASE WAIT\u2026');
+    var o;
+    call('payCreateOrder', { memberId: M.id, expect: M.pay.total }).then(function (r) {
+      o = r; return lib(RZP_JS, function () { return window.Razorpay; });
+    }).then(function () {
+      var done = false;
+      var rz = new window.Razorpay({
+        key: o.keyId, amount: o.amount, currency: o.currency, order_id: o.orderId, name: o.business, description: o.desc,
+        prefill: o.prefill, theme: { color: '#f97316' },
+        handler: function (resp) { done = true; verifying(resp); },
+        modal: { ondismiss: function () { if (!done) { paying = false; busy('payGo', false); msg('payE', 'Payment was not completed.'); } } }
+      });
+      rz.on('payment.failed', function (r) { paying = false; busy('payGo', false); msg('payE', (r && r.error && r.error.description) || 'Payment failed. Please try again.'); });
+      rz.open();
+    }).catch(function (e) { paying = false; busy('payGo', false); msg('payE', e.message); });
+  }
+
+  /* ---------- server-side verification (retries if the network drops) ---------- */
+  function verifying(resp) {
+    clear();
+    var w = el('div', 'center'); w.style.padding = '30px 6px';
+    var s = el('span', 'spin'); s.style.cssText = 'border-color:#fed7aa;border-top-color:#f97316;width:34px;height:34px;display:inline-block';
+    w.appendChild(s); w.appendChild(el('h2', '', 'Confirming your payment\u2026'));
+    w.appendChild(el('p', 'lead', 'Please do not close this page or press back.'));
+    box.appendChild(w);
+    finish(resp, 0);
+  }
+  function finish(resp, tries) {
+    call('payConfirm', { memberId: M.id, orderId: resp.razorpay_order_id, paymentId: resp.razorpay_payment_id, signature: resp.razorpay_signature })
+      .then(success)
+      .catch(function (e) { if (tries < 3) setTimeout(function () { finish(resp, tries + 1); }, 2500); else notConfirmed(resp, e); });
+  }
+  function notConfirmed(resp, e) {
+    clear();
+    box.appendChild(el('h2', '', 'Payment received \u2013 confirmation pending'));
+    box.appendChild(el('p', 'lead', 'We could not confirm your payment on screen. Please DO NOT pay again. It will be added to your account automatically within a few minutes.'));
+    box.appendChild(row('Payment ID', resp.razorpay_payment_id || '\u2014'));
+    box.appendChild(row('Order ID', resp.razorpay_order_id || '\u2014'));
+    box.appendChild(el('div', 'pnote', 'If it is not updated within 30 minutes, show this Payment ID at the front desk.'));
+    var g = el('div', 'pgo'); g.appendChild(btn('CLOSE', 'ghost', closeP)); box.appendChild(g);
+  }
+
+  /* ---------- success ---------- */
+  function rrows(r) {
+    var a = [['Receipt No', r.receiptNo], ['Date', fDate(r.date) + (r.time ? '  ' + fTime(r.time) : '')], ['Gym', r.gym], ['Member', r.memberName + ' (' + r.memberId + ')'], ['Amount Paid', fMoney(r.amount)]];
+    if (r.conv > 0) a.push(['Convenience Fee', fMoney(r.conv)]);
+    a.push(['Total Paid', fMoney(r.total)], ['Payment Mode', r.mode], ['Razorpay Order ID', r.orderId], ['Razorpay Payment ID', r.paymentId], ['Balance Due', fMoney(r.pendingAfter)]);
+    return a;
+  }
+  function success(r) {
+    paid = r; paying = false; clear();
+    if (r.status !== 'Recorded') {                      /* money received, gym must verify once */
+      box.appendChild(el('h2', '', 'Payment received'));
+      box.appendChild(el('p', 'lead', 'Your payment was successful. Your receipt will be issued as soon as the gym verifies it.'));
+      box.appendChild(row('Payment ID', r.paymentId)); box.appendChild(row('Amount', fMoney(r.total)));
+      var g0 = el('div', 'pgo'); g0.appendChild(btn('CLOSE', 'ghost', closeP)); box.appendChild(g0); return;
+    }
+    /* refresh the balance on the page without a reload */
+    M.pending = r.pendingAfter; M.pay = { show: false };
+    $('due').textContent = r.pendingAfter > 0 ? fMoney(r.pendingAfter) : 'No dues \u2713'; $('dueBox').className = 'cell ' + (r.pendingAfter > 0 ? 'due' : 'clear');
+    M.notices = (M.notices || []).filter(function (x) { return x.k !== 'due'; }); notices('ntc4', M.notices); notices('ntc3', M.notices); payBtns(M);
+    lib(PDF_JS, function () { return window.jspdf; }).catch(function () {});   /* warm up for Download / Share */
+
+    var c = el('div', 'center');
+    c.innerHTML = '<div class="big g pop"><svg viewBox="0 0 24 24" fill="none" stroke="#16a34a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>';
+    c.appendChild(el('p', 'okh', 'Payment Successful!'));
+    c.appendChild(el('p', 'nm', fMoney(r.total)));
+    c.appendChild(el('p', 'sub', 'Receipt ' + r.receiptNo));
+    box.appendChild(c);
+    var rc = el('div', 'prc'); rc.hidden = true; rc.id = 'payRc';
+    rrows(r).forEach(function (x) { rc.appendChild(row(x[0], x[1])); });
+    rc.appendChild(el('div', 'pnote', 'Payment collected by ' + r.business + ' on behalf of ' + r.gym + '.'));
+    box.appendChild(rc);
+    var e = el('div', 'msg bad'); e.id = 'payE2'; box.appendChild(e);
+    var g = el('div', 'pgo');
+    g.appendChild(btn('VIEW RECEIPT', 'ghost', function () { rc.hidden = !rc.hidden; this.textContent = rc.hidden ? 'VIEW RECEIPT' : 'HIDE RECEIPT'; }));
+    g.appendChild(btn('DOWNLOAD PDF', 'dark', function () { withPdf(function (d) { d.save('Receipt-' + r.receiptNo + '.pdf'); }); }));
+    g.appendChild(btn('SHARE RECEIPT', 'ghost', function () { share(r); }));
+    g.appendChild(btn('DONE', 'ok', closeP));
+    box.appendChild(g);
+  }
+
+  /* ---------- PDF + share ---------- */
+  function pt(s) { return String(s).replace(/\u20B9/g, 'Rs. ').replace(/\u2013/g, '-'); }
+  function mkPdf(r) {
+    var J = window.jspdf.jsPDF, d = new J({ unit: 'mm', format: 'a5' }), y = 18;
+    d.setFont('helvetica', 'bold'); d.setFontSize(16); d.text(pt(r.gym), 74, y, { align: 'center' }); y += 7;
+    d.setFont('helvetica', 'normal'); d.setFontSize(11); d.text('Payment Receipt', 74, y, { align: 'center' }); y += 5;
+    d.setDrawColor(200); d.line(14, y, 134, y); y += 8; d.setFontSize(10);
+    rrows(r).forEach(function (x) {
+      d.setFont('helvetica', 'normal'); d.text(pt(x[0]), 14, y);
+      d.setFont('helvetica', 'bold'); var L = d.splitTextToSize(pt(x[1]), 72); d.text(L, 134, y, { align: 'right' }); y += 5.5 * L.length + 1.5;
+    });
+    y += 4; d.setFont('helvetica', 'italic'); d.setFontSize(9);
+    d.text(d.splitTextToSize('Payment collected by ' + pt(r.business) + ' on behalf of ' + pt(r.gym) + '.', 120), 14, y);
+    return d;
+  }
+  function withPdf(fn) {
+    msg('payE2', '');
+    lib(PDF_JS, function () { return window.jspdf; }).then(function () { fn(mkPdf(paid)); }).catch(function (e) { msg('payE2', e.message); });
+  }
+  function share(r) {
+    msg('payE2', '');
+    var txt = 'Payment receipt ' + r.receiptNo + ' \u2013 ' + fMoney(r.total) + ' paid to ' + r.gym;
+    lib(PDF_JS, function () { return window.jspdf; }).then(function () {
+      var f = new File([mkPdf(r).output('blob')], 'Receipt-' + r.receiptNo + '.pdf', { type: 'application/pdf' });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) return navigator.share({ files: [f], title: 'Payment Receipt', text: txt });
+      if (navigator.share) return navigator.share({ title: 'Payment Receipt', text: txt });
+      window.open('https://wa.me/?text=' + encodeURIComponent(txt), '_blank');
+    }).catch(function (e) { if (e && e.name === 'AbortError') return; msg('payE2', 'Could not share. Please use Download PDF.'); });
   }
 })();
 </script>
