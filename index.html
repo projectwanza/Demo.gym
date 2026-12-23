@@ -68,6 +68,29 @@ input[readonly]{background:#f3f4f6}.gap input,.gap select{width:auto;min-width:1
 #print{display:none}
 @media print{#app,#modalRoot,#toast,#loader{display:none!important}#print{display:block}}
 @media(max-width:900px){#side{transform:translateX(-100%)}#side.open{transform:none}main{margin-left:0;padding:12px}#burger{display:block}}
+/* ===== Members list: mobile card view (added) ===== */
+@media(max-width:700px){
+.bar:has(+ #mt) .gap{display:grid;grid-template-columns:1fr auto;width:100%}
+.bar:has(+ #mt) #q{grid-column:1/-1;width:100%}
+.bar:has(+ #mt) #sf{width:100%;min-width:0}
+#mt.card{background:none;box-shadow:none;padding:0;overflow:visible}
+#mt table,#mt tbody{display:block}
+#mt thead{display:none}
+#mt tbody tr{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:8px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+#mt td{display:block;padding:0;border:0;white-space:normal;min-width:0;overflow-wrap:anywhere;background:none!important}
+#mt td:nth-child(2){grid-area:1/1/2/3;font-size:15px}
+#mt td:nth-child(5){grid-area:1/3/2/4;justify-self:end}
+#mt td:nth-child(1){grid-area:2/1/3/4;font-size:11px;color:var(--mut)}
+#mt td:nth-child(3),#mt td:nth-child(4),#mt td:nth-child(6){grid-row:3;margin-top:10px;font-weight:600;font-size:13px}
+#mt td:nth-child(3)::before,#mt td:nth-child(4)::before,#mt td:nth-child(6)::before{display:block;font-size:11px;font-weight:500;color:var(--mut)}
+#mt td:nth-child(3)::before{content:"Plan"}
+#mt td:nth-child(4)::before{content:"Expiry"}
+#mt td:nth-child(6)::before{content:"Pending"}
+#mt td:nth-child(7){grid-area:4/1/5/4;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+#mt td:nth-child(7) .gap{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+#mt td:nth-child(7) .btn{padding:9px 0;font-size:12px}
+#mt td[colspan]{grid-area:auto;grid-column:1/-1;text-align:center}
+}
 <style id="gm-settings-css">
 /* ===== Settings / Login / Access-control module (added) ===== */
 body:not(.gm-in) #app{visibility:hidden}
@@ -2450,6 +2473,349 @@ window.call=async function(a,p,o){
   if(shown&&r&&r.memberId&&r.memberId!==shown)setTimeout(function(){toast('Member saved with ID '+r.memberId+' ('+shown+' was taken meanwhile)');},300);
   return r;
 };
+})();
+</script>
+<script>
+/* ===== WHATSAPP MESSAGE TEMPLATES : add / edit / delete ready messages (added - nothing existing is changed) =====
+   Paste this whole block at the very END of Admin.html: just above the last two lines (the closing body tag and the closing html tag) */
+(function(){
+var TPL=null,DEFS=[],CUR='',EDIT=null,BUILT=['expiry','pending','payment','renewal'];
+var TAGS=[['name','Member name'],['id','Member ID'],['mobile','Mobile'],['plan','Plan'],['start','Start date'],['expiry','Expiry date'],['days','Days left'],['expires','expired / expires'],['status','Status'],['total','Total fees'],['payable','Payable'],['paid','Paid'],['pending','Pending'],['gym','Gym name'],['receipt','Receipt no'],['received','Amount received'],['mode','Payment mode'],['date','Payment date'],['balance','Balance after payment']];
+function can(l){return typeof gmCan==='function'?gmCan('members',l):true;}
+function lastPay(id){var ps=DB.payments.filter(function(x){return x.MemberID===id;});return ps[ps.length-1];}
+function vars(m,p){var d;try{d=daysLeft(m);}catch(e){d=NaN;}
+  return {name:m.Name||'',id:m.MemberID||'',mobile:m.Mobile||'',plan:m.Plan||'',start:m.StartDate||'',expiry:m.ExpiryDate||'',days:isNaN(d)?'':d,expires:m.MStatus==='Expired'?'expired':'expires',status:m.MStatus||'',total:money(m.TotalFees),payable:money(m.Payable),paid:money(m.Paid),pending:money(m.Pending),gym:GYM,receipt:p?p.PaymentID:'-',received:p?money(p.Received):'-',mode:p?p.Mode:'-',date:p?p.Date:'-',balance:p?money(p.Balance):'-'};}
+function render(text,m,p){var v=vars(m||{},p);return String(text||'').replace(/\{(\w+)\}/g,function(a,k){return Object.prototype.hasOwnProperty.call(v,k)?v[k]:a;});}
+async function load(force){
+  if(TPL&&!force)return TPL;
+  try{var d=await call('getWaTpl',{},{quiet:1});TPL=d.list||[];DEFS=d.defaults||[];}catch(e){}
+  return TPL;
+}
+/* the 4 original messages: when you edit them here, every existing WhatsApp button (receipt, renew popup, menu) uses your text. Not edited / not loaded = original text. */
+['expiry','pending','payment','renewal'].forEach(function(k){
+  var o=WA[k];
+  WA[k]=function(m,p){
+    var t=TPL&&TPL.find(function(x){return x.id===k;});
+    if(!t||(k==='payment'&&!p))return o(m,p);
+    return render(t.text,m,p);
+  };
+});
+function sendCustom(id,tid){
+  var m=mem(id),t=(TPL||[]).find(function(x){return x.id===tid;});if(!t)return;
+  var num=String(m.WhatsApp||m.Mobile||'').replace(/\D/g,'');if(num.length===10)num=CC+num;
+  var SL=String.fromCharCode(47);
+  window.open('https:'+SL+SL+'wa.me'+SL+num+'?text='+encodeURIComponent(render(t.text,m,lastPay(id))),'_blank');
+}
+function send(id,tid){if(BUILT.indexOf(tid)>=0)return wa(id,tid);sendCustom(id,tid);}
+function drawMenu(id){
+  var m=mem(id),b=(TPL||[]).map(function(t){return '<button class="btn w" onclick="WAT.send(\''+id+'\',\''+esc(t.id)+'\')">'+esc(t.title)+'</button>';}).join('');
+  modal('<h3>WhatsApp \u2013 '+esc(m.Name)+'</h3><div class="grid">'+(b||'<p class="mut">No messages yet. Tap "Manage Messages" to add one.</p>')+'</div><div class="gap end">'+(can('edit')?'<button class="btn k" onclick="WAT.manage(\''+id+'\')">\u270F\uFE0F Manage Messages</button>':'')+'<button class="btn g" onclick="closeM()">Close</button></div>');
+}
+var _menu=window.waMenu;
+window.waMenu=async function(id){
+  CUR=id;
+  if(TPL){drawMenu(id);load(true);return;}
+  await load();
+  if(!TPL)return _menu.apply(this,arguments);
+  drawMenu(id);
+};
+function manage(id){
+  if(id!==undefined)CUR=id;
+  var rows=(TPL||[]).map(function(t,i){
+    return '<div class="li"><span style="min-width:0"><b>'+esc(t.title)+'</b><small style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46ch">'+esc(t.text)+'</small></span><span class="gap" style="flex-wrap:nowrap"><button class="btn sm g" onclick="WAT.edit('+i+')">Edit</button><button class="btn sm r" onclick="WAT.del('+i+')">Delete</button></span></div>';}).join('');
+  modal('<h3>\uD83D\uDCAC WhatsApp Messages</h3><p class="mut" style="margin-top:0">These messages appear on every member\'s WA button.</p>'+(rows||'<p class="mut">No messages yet.</p>')+
+    '<div class="gap end"><button class="btn g" onclick="WAT.back()">Back</button><button class="btn g" onclick="WAT.restore()">Restore defaults</button><button class="btn" onclick="WAT.edit(-1)">+ Add Message</button></div>',true);
+}
+function back(){if(CUR&&mem(CUR).MemberID)drawMenu(CUR);else closeM();}
+function sample(){var m=mem(CUR);if(!m.MemberID)m=DB.members[0]||{};return m;}
+function edit(i){
+  EDIT=i;var t=i>=0?TPL[i]:{title:'',text:''};
+  modal('<h3>'+(i>=0?'Edit':'Add')+' Message</h3><div class="grid"><div class="full"><label>Button name *</label><input id="wat_t" maxlength="60" value="'+esc(t.title)+'" placeholder="e.g. Birthday wish"></div>'+
+    '<div class="full"><label>Message * (max 1000 characters)</label><textarea id="wat_x" rows="6" maxlength="1000" oninput="WAT.pv()" placeholder="Hello {name}, ...">'+esc(t.text)+'</textarea></div></div>'+
+    '<p class="mut" style="margin:10px 0 6px">Tap to insert a field (it is replaced with the real member data):</p><div class="gap" style="gap:6px">'+
+    TAGS.map(function(x){return '<button type="button" class="btn sm g" title="'+esc(x[1])+'" onclick="WAT.ins(\''+x[0]+'\')">{'+x[0]+'}</button>';}).join('')+'</div>'+
+    '<p class="mut" style="margin:12px 0 4px">Preview</p><div class="card" id="wat_pv" style="white-space:pre-wrap;margin:0;background:#f9fafb"></div>'+
+    '<div class="gap end"><button class="btn g" onclick="WAT.manage()">Cancel</button><button class="btn" onclick="WAT.save()">Save</button></div>',true);
+  pv();
+}
+function pv(){var x=document.getElementById('wat_x'),o=document.getElementById('wat_pv');if(x&&o)o.textContent=render(x.value,sample(),lastPay(sample().MemberID));}
+function ins(k){var x=document.getElementById('wat_x');if(!x)return;var s=x.selectionStart==null?x.value.length:x.selectionStart,e=x.selectionEnd==null?s:x.selectionEnd,tag='{'+k+'}';
+  x.value=x.value.slice(0,s)+tag+x.value.slice(e);x.focus();x.selectionStart=x.selectionEnd=s+tag.length;pv();}
+async function put(list,msg){
+  try{var d=await call('saveWaTpl',{list:list});TPL=d.list||[];DEFS=d.defaults||DEFS;}catch(e){return false;}
+  toast(msg);return true;
+}
+async function save(){
+  var t=document.getElementById('wat_t').value.trim(),x=document.getElementById('wat_x').value.trim();
+  if(!t){toast('Button name is required',1);return;}
+  if(!x){toast('Message is required',1);return;}
+  var list=TPL.map(function(a){return {id:a.id,title:a.title,text:a.text};});
+  if(EDIT>=0)list[EDIT]={id:list[EDIT].id,title:t,text:x};else list.push({id:'',title:t,text:x});
+  if(await put(list,'Message saved'))manage();
+}
+function del(i){
+  var t=TPL[i];if(!t)return;
+  ask('Delete the message "'+esc(t.title)+'"?',async function(){
+    var list=TPL.filter(function(a,j){return j!==i;}).map(function(a){return {id:a.id,title:a.title,text:a.text};});
+    await put(list,'Message deleted');manage();
+  });
+}
+function restore(){
+  modal('<h3>Restore default messages</h3><p>The 4 original messages (expiry, pending fees, payment, renewal) will come back with their original text. Your own added messages stay.</p><div class="gap end"><button class="btn g" onclick="WAT.manage()">Cancel</button><button class="btn" onclick="WAT.doRestore()">Restore</button></div>');
+}
+async function doRestore(){
+  var list=DEFS.map(function(d){return {id:d.id,title:d.title,text:d.text};}),ids=DEFS.map(function(d){return d.id;});
+  (TPL||[]).forEach(function(a){if(ids.indexOf(a.id)<0)list.push({id:a.id,title:a.title,text:a.text});});
+  await put(list,'Default messages restored');manage();
+}
+window.WAT={send:send,manage:manage,back:back,edit:edit,pv:pv,ins:ins,save:save,del:del,restore:restore,doRestore:doRestore,load:load};
+/* load the saved messages once after login so every WhatsApp button already uses them */
+var tries=0,iv=setInterval(function(){
+  if(TPL||++tries>90){clearInterval(iv);return;}
+  if(DB&&DB.members&&DB.members.length){clearInterval(iv);load();}
+},1000);
+})();
+</script>
+<script>
+/* ===== DUPLICATE ENTRY PROTECTION (added - nothing existing is changed) =====
+   Paste this whole block at the very END of Admin.html: just above the last two lines (the closing body tag and the closing html tag),
+   AFTER every other block (it must be the LAST script). */
+(function(){
+var W=/^(addPayment|renew|saveMember|savePlan|saveExpense|saveLead|addLeadRemark|convertLead|tkNew|docUpload|editPayment|editBill|saveBillFull|deletePayment|deleteBill|deleteMember|deleteExpense|deletePlan|changeMemberId)$/;
+var INF={},RID={},N=0,_cd=window.call;
+function key(a,p){var q=Object.assign({},p||{});delete q._t;delete q._rid;delete q._have;try{return a+'|'+JSON.stringify(q);}catch(e){return null;}}
+function newRid(){N++;return 'r'+Date.now().toString(36)+N+Math.random().toString(36).slice(2,8);}
+window.call=function(a,p,o){
+  if(!W.test(a))return _cd.apply(this,arguments);
+  var k=key(a,p);if(!k)return _cd.apply(this,arguments);
+  /* 1) the very same save is still running (double tap) -> do NOT send a second one */
+  if(INF[k]){toast('Already saving - please wait, do not press again');return new Promise(function(){});}
+  /* 2) no internet -> say so at once instead of a stuck spinner; nothing is sent */
+  if(typeof navigator!=='undefined'&&navigator.onLine===false){var msg='No internet connection. Nothing was saved - reconnect and press Save again.';toast(msg,1);return Promise.reject(new Error(msg));}
+  /* 3) same request id is reused until it succeeds: a retry after a slow/lost response is recognised by the server and is not saved twice */
+  var rid=RID[k]||(RID[k]=newRid()),slow=setTimeout(function(){toast('Slow connection - still saving. Please wait, do not press Save again',0);},12000);
+  var pr=_cd.call(this,a,Object.assign({},p||{},{_rid:rid}),o);
+  INF[k]=pr;
+  pr.then(function(){clearTimeout(slow);delete INF[k];delete RID[k];},function(){clearTimeout(slow);delete INF[k];});
+  return pr;
+};
+})();
+</script>
+<script>
+/* ===== SMOOTH SAVING v2 : instant button feedback, auto retry, Retry card, light responses (added - nothing existing is changed) =====
+   Paste this whole block at the very END of Admin.html, just above the closing body tag.
+   It must be the LAST script (after the Duplicate-protection block). */
+(function(){
+var W=/^(addPayment|renew|saveMember|savePlan|saveExpense|saveLead|addLeadRemark|convertLead|tkNew|docUpload|editPayment|editBill|saveBillFull|deletePayment|deleteBill|deleteMember|deleteExpense|deletePlan|changeMemberId|mark|checkIn|checkOut|saveUser|deleteUser|saveSettings|saveSocial|saveWaTpl)$/;
+var BAD=/Session expired|Access denied|permission|Duplicate blocked|disabled|required|invalid|select |enter |must |cannot|can't|already|not found|exceed|too long|is taken|unknown action/i;
+var NET=/network|failed to fetch|connection|timed? ?out|unavailable|temporar|try again|server error|internal error|50[234]|lock|too many|quota|service invoked|No internet/i;
+var _p=window.call,BTN=null,BTNT=0,PEND=0,FAIL=null,TM=[],PERFLOG=[],HH={},HS={},COLS=['members','plans','payments','expenses','history'];
+/* only ONE slow-connection message (the top pill). The older duplicate toast at the bottom is silenced. */
+var _toast=window.toast;window.toast=function(m,e){if(typeof m==='string'&&m.indexOf('Slow connection - still saving')===0)return;return _toast.apply(this,arguments);};
+function $$(s){return document.querySelector(s);}
+function esc2(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+/* ---------- styles + elements ---------- */
+var st=document.createElement('style');
+st.textContent='#spdBar{position:fixed;left:0;right:0;top:0;height:3px;z-index:95;display:none;overflow:hidden;background:#0000}#spdBar:after{content:"";position:absolute;top:0;bottom:0;width:40%;background:var(--acc,#f97316);animation:spdb 1s ease-in-out infinite}@keyframes spdb{0%{left:-40%}100%{left:100%}}'+
+'#spdNote{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:96;background:#111827;color:#fff;padding:7px 14px;border-radius:20px;font-size:13px;display:none;box-shadow:0 4px 14px #0004;max-width:92vw;text-align:center}'+
+'#spdOff{position:fixed;left:0;right:0;top:0;z-index:97;background:#b91c1c;color:#fff;text-align:center;padding:7px 10px;font-size:13px;display:none}'+
+'#spdFail{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:98;width:min(520px,94vw);background:#fff;border:2px solid #dc2626;border-radius:14px;padding:14px 16px;box-shadow:0 10px 30px #0004;display:none}'+
+'#spdFail b{color:#b91c1c}#spdFail small{display:block;color:#6b7280;margin:4px 0 10px}#spdFail .r{display:flex;gap:8px;justify-content:flex-end}#spdFail.pulse{animation:spdp .6s 2}@keyframes spdp{50%{transform:translateX(-50%) scale(1.04)}}'+
+'button.spd-busy{opacity:.8;cursor:progress}';
+document.head.appendChild(st);
+var bar=document.createElement('div');bar.id='spdBar';
+var note=document.createElement('div');note.id='spdNote';
+var off=document.createElement('div');off.id='spdOff';off.textContent='\u26A0 No internet connection \u2013 entries cannot be saved until you are back online.';
+var fail=document.createElement('div');fail.id='spdFail';
+document.body.appendChild(bar);document.body.appendChild(note);document.body.appendChild(off);document.body.appendChild(fail);
+/* ---------- helpers ---------- */
+function say(t){note.textContent=t;note.style.display='block';}
+function unsay(){note.style.display='none';}
+function clearTimers(){TM.forEach(clearTimeout);TM=[];}
+function busy(btn,on){
+  if(!btn||!document.body.contains(btn))return;
+    if(on){if(!btn._spdH){btn._spdH=btn.innerHTML;btn._spdD=btn.disabled;}btn.innerHTML='\u23F3 Saving\u2026';btn.disabled=true;btn.classList.add('spd-busy');}
+  else{if(btn._spdH!==undefined){btn.innerHTML=btn._spdH;btn.disabled=!!btn._spdD;delete btn._spdH;}btn.classList.remove('spd-busy');}
+}
+function hideFail(){FAIL=null;fail.style.display='none';fail.className='';}
+function showFail(a,p,o,btn,e){
+  FAIL={a:a,p:p,o:o,btn:btn};
+  fail.innerHTML='<b>\u26A0 Not saved</b><div>'+esc2(e&&e.message||'Something went wrong')+'</div><small>Your data is still on the screen. Retrying is safe \u2013 it will not create a duplicate entry.</small><div class="r"><button class="btn g" id="spdX">Dismiss</button><button class="btn" id="spdR">\uD83D\uDD01 Retry</button></div>';
+  fail.style.display='block';
+  $$('#spdX').onclick=hideFail;$$('#spdR').onclick=retryNow;
+}
+function retryNow(){
+  var f=FAIL;if(!f)return;hideFail();
+  if(f.btn&&document.body.contains(f.btn)){f.btn.click();return;}   /* form still open: run the very same Save again */
+  window.call(f.a,f.p,f.o).then(function(){toast('Saved');try{closeM();}catch(x){}try{if(typeof V!=='undefined'&&V[page])V[page]();}catch(x){}},function(){});
+}
+/* light responses: the server sends only the lists that changed; the unchanged ones are restored from the last full copy */
+async function merge(self,r){
+  if(!r||typeof r!=='object'||!r._h)return r;
+  var miss=[];
+  COLS.forEach(function(c){
+    if(r[c]!==undefined){HH[c]=r._h[c];try{HS[c]=JSON.stringify(r[c]);}catch(e){delete HH[c];delete HS[c];}}
+    else if(r._same&&r._same.indexOf(c)>=0){if(HS[c]!==undefined)r[c]=JSON.parse(HS[c]);else miss.push(c);}
+  });
+  if(miss.length){var d=await _p.call(self,'bootstrap',{},{quiet:1});miss.forEach(function(c){r[c]=d[c];delete HH[c];delete HS[c];});}
+  delete r._h;delete r._same;
+  if(r.members&&typeof DB!=='undefined')DB=r;
+  return r;
+}
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+function netErr(e){var m=(e&&e.message)||String(e);return navigator.onLine===false?false:(NET.test(m)&&!BAD.test(m));}
+function retryable(e){var m=(e&&e.message)||String(e);return !BAD.test(m)||NET.test(m)||navigator.onLine===false;}
+/* ---------- remember which button the user pressed ---------- */
+document.addEventListener('click',function(e){var b=e.target&&e.target.closest?e.target.closest('button'):null;if(b){BTN=b;BTNT=Date.now();}},true);
+/* ---------- the smooth save ---------- */
+async function run(self,a,p,o,btn){
+  PEND++;busy(btn,true);bar.style.display='block';
+  var o2=Object.assign({},o||{},{quiet:1}),tries=0,t0=Date.now();
+  TM.push(setTimeout(function(){say('\u23F3 Saving\u2026');},700));
+  TM.push(setTimeout(function(){say('Slow connection \u2013 still saving. Please wait, do not press Save again.');},8000));
+  try{
+    for(;;){
+      try{
+        var r=await _p.call(self,a,Object.assign({},p||{},{_have:Object.assign({},HH)}),o2);
+        r=await merge(self,r);
+        hideFail();PERFLOG.unshift({a:a,ms:Date.now()-t0,tries:tries});PERFLOG.length=Math.min(PERFLOG.length,40);
+        return r;
+      }catch(e){
+        if(tries<2&&netErr(e)){
+          tries++;var last=$$('#toast div:last-child');if(last)last.remove();   /* hide the intermediate error toast */
+          say('Connection problem \u2013 retrying automatically ('+tries+'/2)\u2026');
+          await sleep(tries===1?1500:4000);continue;
+        }
+        if(retryable(e))showFail(a,p,o,btn,e);
+        throw e;
+      }
+    }
+  }finally{
+    PEND--;clearTimers();unsay();busy(btn,false);if(!PEND)bar.style.display='none';
+  }
+}
+window.call=function(a,p,o){
+  if(!W.test(a))return _p.apply(this,arguments);
+  var btn=(Date.now()-BTNT<20000&&BTN&&document.body.contains(BTN))?BTN:null;
+  return run(this,a,p,o,btn);
+};
+/* ---------- online / offline + leaving the page ---------- */
+function net(){off.style.display=(navigator.onLine===false)?'block':'none';}
+window.addEventListener('offline',net);
+window.addEventListener('online',function(){net();toast('Back online');if(FAIL){fail.className='pulse';}});
+window.addEventListener('beforeunload',function(e){if(PEND>0||FAIL){e.preventDefault();e.returnValue='';return '';}});
+net();
+/* ---------- speed report (open browser console and type PERF.show()) ---------- */
+window.PERF={local:function(){console.table(PERFLOG);return PERFLOG;},show:function(){return _p.call(window,'perfReport',{},{quiet:1}).then(function(d){console.table(d.slow);console.log(d.note);return d;});}};
+})();
+</script>
+<script>
+/* ===== ONLINE COLLECTIONS (added - nothing existing is changed) =====
+   READ-ONLY view for the gym owner (Super Admin). Data = this gym's own online payments only.
+   Paste this whole block just above the closing body tag of Admin.html */
+(function(){
+var D=null,TAB='pay';
+function E(s){return esc(s);}
+function g(id){var e=document.getElementById(id);return e?e.value.trim():'';}
+function r2(v){return Math.round((Number(v)||0)*100)/100;}
+function inr(v){return '\u20B9'+(Number(v)||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});}
+function q(s){s=(typeof s==='string')?s:(s==null?'':s);if(typeof s==='string'&&/^[=+\-@\t\r]/.test(s))s="'"+s;return '"'+String(s).replace(/"/g,'""')+'"';}
+function sub(s){return '<small style="display:block">'+E(s)+'</small>';}
+ 
+V.online=async function(){
+  $('#view').innerHTML='<div class="card">Loading online collections...</div>';
+  try{D=await window.call('olGet',{});}catch(e){$('#view').innerHTML='<div class="card">Could not load online collections.</div>';return;}
+  if(page!=='online')return;
+  shell();
+};
+function shell(){
+  var c=D.cards,S=[
+    ['Total Online Payments Received',inr(c.received),'ok',''],
+    ['Gateway + Platform Charges',inr(c.charges),'bad','Gateway '+inr(c.gateway)+' + Platform '+inr(c.platform)],
+    ['Net Receivable Amount',inr(c.net),'',c.refunds>0?'After adjusting refunds of '+inr(c.refunds):''],
+    ['Amount Settled',inr(c.settled),'ok',''],
+    ['Pending Settlement',inr(c.pending),c.pending>0?'warn':'',c.processing>0?inr(c.processing)+' of this is still inside the settlement window':'']];
+  $('#view').innerHTML=(D.live?'':'<div class="card" style="border-left:4px solid #f59e0b">Online payments are in <b>TEST mode</b>. Test payments are never settled, so they are not counted here.</div>')+
+  '<div class="stats">'+S.map(function(x){return '<div class="stat '+x[2]+'"><small>'+x[0]+'</small><div>'+x[1]+'</div>'+(x[3]?'<small style="display:block">'+E(x[3])+'</small>':'')+'</div>';}).join('')+'</div>'+
+  '<div class="gm-tabs"><button id="olT_pay" onclick="XOL.tab(\'pay\')">Member-wise Payment History</button><button id="olT_set" onclick="XOL.tab(\'set\')">Settlement History</button></div>'+
+  '<div class="bar"><h2 id="olH"></h2><div class="gap">'+
+  '<input id="olQ" placeholder="Search member, receipt, UTR" oninput="XOL.fl()">'+
+  '<div><label>From date</label><input type="date" id="olF" onchange="XOL.fl()"></div>'+
+  '<div><label>To date</label><input type="date" id="olT" onchange="XOL.fl()"></div>'+
+  '<button class="btn g" onclick="XOL.clr()">Clear</button><button class="btn g" onclick="XOL.ref()">\u21BB Refresh</button>'+
+  '<button class="btn" onclick="XOL.csv()">\u2B07 Settlement Statement (CSV)</button><button class="btn" onclick="XOL.prn()">\uD83D\uDDA8 Print / PDF</button></div></div>'+
+  '<div class="card tw" id="olTb"></div>';
+  tab(TAB);
+}
+function tab(t){TAB=t;['pay','set'].forEach(function(x){var b=document.getElementById('olT_'+x);if(b)b.className=x===t?'on':'';});var h=document.getElementById('olH');if(h)h.textContent=t==='pay'?'Member-wise Payment History':'Settlement History';draw();}
+function flt(){
+  var a=g('olF'),b=g('olT'),k=g('olQ').toLowerCase();
+  return {
+    tx:D.txns.filter(function(x){return (!a||x.date>=a)&&(!b||x.date<=b)&&(!k||(x.memberId+' '+x.name+' '+x.receipt+' '+x.paymentId).toLowerCase().indexOf(k)>=0);}),
+    st:D.settlements.filter(function(x){return (!a||x.date>=a)&&(!b||x.date<=b)&&(!k||(x.id+' '+x.utr).toLowerCase().indexOf(k)>=0);})
+  };
+}
+function sums(F){
+  var o={n:F.tx.length,received:0,gateway:0,platform:0,net:0,settled:0,ns:F.st.length};
+  F.tx.forEach(function(x){o.received+=x.total;o.gateway+=x.gateway;o.platform+=x.platform;o.net+=x.net;});
+  F.st.forEach(function(x){o.settled+=x.amount;});
+  Object.keys(o).forEach(function(k){o[k]=r2(o[k]);});return o;
+}
+function draw(){
+  var e=document.getElementById('olTb');if(!e)return;
+  var F=flt(),S=sums(F);
+  if(TAB==='pay'){
+    e.innerHTML=tbl([
+      ['Date',function(x){return E(x.date)+sub(x.time);}],
+      ['Member',function(x){return '<b>'+E(x.name)+'</b>'+sub(x.memberId);}],
+      ['Receipt No',function(x){return E(x.receipt||'-');}],
+      ['Mode',function(x){return E(x.method||'-');}],
+      ['Paid by Member',function(x){return inr(x.total);}],
+      ['Gateway Charges',function(x){return inr(x.gateway);}],
+      ['Platform Charges',function(x){return inr(x.platform);}],
+      ['Net Receivable',function(x){return '<b>'+inr(x.net)+'</b>'+(x.refunded>0?sub('Refunded '+inr(x.refunded)):'');}],
+      ['Status',function(x){return E(x.status);}]
+    ],F.tx)+'<div class="mut" style="padding:10px 4px">'+S.n+' payments \u2022 Paid by members '+inr(S.received)+' \u2022 Charges '+inr(S.gateway+S.platform)+' \u2022 Net receivable '+inr(S.net)+'</div>';
+  }else{
+    e.innerHTML=tbl([
+      ['Settlement ID',function(x){return E(x.id);}],
+      ['Settlement Date',function(x){return E(x.date);}],
+      ['Amount Settled',function(x){return '<b>'+inr(x.amount)+'</b>';}],
+      ['UTR / Bank Reference',function(x){return E(x.utr||'-');}]
+    ],F.st)+'<div class="mut" style="padding:10px 4px">'+S.ns+' settlements \u2022 Total settled '+inr(S.settled)+'</div>';
+  }
+}
+/* ---------- settlement statement (built in the browser from the data already loaded) ---------- */
+function stmtInfo(){var F=flt();return {F:F,S:sums(F),a:g('olF'),b:g('olT'),gen:new Date().toLocaleString('en-IN')};}
+function period(i){return (i.a||'Beginning')+' to '+(i.b||'Today');}
+function csv(){
+  var i=stmtInfo(),R=[];
+  R.push(['Settlement Statement']);R.push(['Gym',D.gym]);R.push(['Period',period(i)]);R.push(['Generated',i.gen]);R.push([]);
+  R.push(['SUMMARY']);
+  R.push(['Total Online Payments Received',i.S.received]);R.push(['Payment Gateway Charges',i.S.gateway]);R.push(['Platform Charges',i.S.platform]);
+  R.push(['Net Receivable Amount',i.S.net]);R.push(['Amount Settled (in period)',i.S.settled]);R.push(['Pending Settlement (as of today)',D.cards.pending]);R.push([]);
+  R.push(['SETTLEMENTS']);R.push(['Settlement ID','Date','Amount','UTR / Bank Reference']);
+  i.F.st.forEach(function(x){R.push([x.id,x.date,x.amount,x.utr]);});R.push([]);
+  R.push(['MEMBER-WISE PAYMENTS']);R.push(['Date','Member ID','Member Name','Receipt No','Mode','Paid by Member','Gateway Charges','Platform Charges','Refunded','Net Receivable','Status']);
+  i.F.tx.forEach(function(x){R.push([x.date,x.memberId,x.name,x.receipt,x.method,x.total,x.gateway,x.platform,x.refunded,x.net,x.status]);});
+  var s=R.map(function(r){return r.map(q).join(',');}).join('\n');
+  var a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+s],{type:'text/csv'}));
+  a.download='Settlement-Statement-'+String(D.gym).replace(/[^A-Za-z0-9]+/g,'-')+'-'+new Date().toISOString().slice(0,10)+'.csv';a.click();
+}
+function prn(){
+  var i=stmtInfo(),th='style="text-align:left;border-bottom:1px solid #999;padding:4px 6px"',td='style="border-bottom:1px solid #ddd;padding:4px 6px"';
+  var h='<div style="font:13px Arial,sans-serif;color:#111;padding:20px"><h2 style="margin:0">'+E(D.gym)+'</h2><h3 style="margin:4px 0 2px">Online Collections \u2013 Settlement Statement</h3><div>Period: '+E(period(i))+' &nbsp;|&nbsp; Generated: '+E(i.gen)+'</div>'+
+  '<table style="margin:14px 0;border-collapse:collapse">'+[['Total Online Payments Received',i.S.received],['Payment Gateway Charges',i.S.gateway],['Platform Charges',i.S.platform],['Net Receivable Amount',i.S.net],['Amount Settled (in period)',i.S.settled],['Pending Settlement (as of today)',D.cards.pending]].map(function(r){return '<tr><td '+td+'>'+r[0]+'</td><td '+td+' align="right"><b>'+inr(r[1])+'</b></td></tr>';}).join('')+'</table>'+
+  '<h4 style="margin:12px 0 4px">Settlements</h4><table style="width:100%;border-collapse:collapse"><tr><th '+th+'>ID</th><th '+th+'>Date</th><th '+th+'>Amount</th><th '+th+'>UTR / Bank Reference</th></tr>'+
+  (i.F.st.map(function(x){return '<tr><td '+td+'>'+E(x.id)+'</td><td '+td+'>'+E(x.date)+'</td><td '+td+'>'+inr(x.amount)+'</td><td '+td+'>'+E(x.utr||'-')+'</td></tr>';}).join('')||'<tr><td '+td+' colspan="4">No settlements in this period</td></tr>')+'</table>'+
+  '<h4 style="margin:14px 0 4px">Member-wise Payments</h4><table style="width:100%;border-collapse:collapse"><tr><th '+th+'>Date</th><th '+th+'>Member</th><th '+th+'>Receipt</th><th '+th+'>Paid</th><th '+th+'>Gateway</th><th '+th+'>Platform</th><th '+th+'>Net</th></tr>'+
+  (i.F.tx.map(function(x){return '<tr><td '+td+'>'+E(x.date)+'</td><td '+td+'>'+E(x.name)+' ('+E(x.memberId)+')</td><td '+td+'>'+E(x.receipt||'-')+'</td><td '+td+'>'+inr(x.total)+'</td><td '+td+'>'+inr(x.gateway)+'</td><td '+td+'>'+inr(x.platform)+'</td><td '+td+'>'+inr(x.net)+'</td></tr>';}).join('')||'<tr><td '+td+' colspan="7">No payments in this period</td></tr>')+'</table></div>';
+  doPrint(h);
+}
+window.XOL={tab:tab,fl:draw,clr:function(){['olQ','olF','olT'].forEach(function(i){var e=document.getElementById(i);if(e)e.value='';});draw();},ref:function(){V.online();},csv:csv,prn:prn};
+ 
+/* sidebar menu item (visible to the Super Admin only: module "online" is not in MODULES) */
+NAV.push(['online','Online Collections','\uD83D\uDCB3']);
 })();
 </script>
 </body>
