@@ -91,6 +91,24 @@ input[readonly]{background:#f3f4f6}.gap input,.gap select{width:auto;min-width:1
 #mt td:nth-child(7) .btn{padding:9px 0;font-size:12px}
 #mt td[colspan]{grid-area:auto;grid-column:1/-1;text-align:center}
 }
+/* ===== Member action icons (added) ===== */
+.mact{display:flex;gap:6px;flex-wrap:nowrap}
+.ma{width:34px;height:34px;flex:none;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:9px;background:#eef0f4;color:var(--ink);cursor:pointer}
+.ma svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ma svg.fill{fill:currentColor;stroke:none}
+.ma.pay{background:#fff1e6;color:#c2410c}.ma.call{background:#dbeafe;color:#1e40af}.ma.wa{background:#dcfce7;color:#128c4a}.ma.del{background:#fee2e2;color:var(--bad)}
+.ma:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.ma:disabled{background:#f3f4f6;color:#9ca3af;cursor:not-allowed}
+@media(max-width:700px){
+#mt tbody tr{padding:10px 12px;margin-bottom:8px}
+#mt td:nth-child(2){grid-area:1/1/3/3}
+#mt td:nth-child(1){grid-area:2/3/3/4;justify-self:end;align-self:end}
+#mt td:nth-child(3),#mt td:nth-child(4),#mt td:nth-child(6){margin-top:8px}
+#mt td:nth-child(7){margin-top:8px;padding-top:8px}
+.mact{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+.ma{width:100%;height:40px}
+.ma svg{width:18px;height:18px}
+}
 <style id="gm-settings-css">
 /* ===== Settings / Login / Access-control module (added) ===== */
 body:not(.gm-in) #app{visibility:hidden}
@@ -216,7 +234,31 @@ async function vDash(){
 function vMembers(){$('#view').innerHTML=`<div class="bar"><h2>Members</h2><div class="gap"><input id="q" placeholder="Search name, mobile or ID" oninput="mList()"><select id="sf" onchange="mList()"><option value="">All members</option><option>Active</option><option>Expiring Soon</option><option>Expired</option><option>Inactive</option></select><button class="btn" onclick="memberForm()">+ Add Member</button></div></div><div class="card tw" id="mt"></div>`;mList();}
 function mList(){const q=$('#q').value.toLowerCase(),sf=$('#sf').value;
   const L=DB.members.filter(m=>(m.Name+m.Mobile+m.MemberID).toLowerCase().includes(q)&&(!sf||m.MStatus===sf||(sf==='Active'&&m.MStatus==='Expiring Soon')));
-  $('#mt').innerHTML=tbl([['ID',m=>m.MemberID],['Name',m=>`<b>${esc(m.Name)}</b><small>${esc(m.Mobile)}</small>`],['Plan',m=>esc(m.Plan)],['Expiry',m=>m.ExpiryDate],['Status',m=>bd(m.MStatus)],['Pending',m=>n(m.Pending)>0?`<b style="color:var(--bad)">${money(m.Pending)}</b>`:money(0)],['',m=>`<span class="gap"><button class="btn sm g" onclick="viewMember('${m.MemberID}')">View</button><button class="btn sm g" onclick="memberForm('${m.MemberID}')">Edit</button><button class="btn sm k" onclick="payForm('${m.MemberID}')">Pay</button><button class="btn sm w" onclick="waMenu('${m.MemberID}')">WA</button><button class="btn sm r" onclick="delMember('${m.MemberID}')">Delete</button></span>`]],L);}
+  $('#mt').innerHTML=tbl([['ID',m=>m.MemberID],['Name',m=>`<b>${esc(m.Name)}</b><small>${esc(m.Mobile)}</small>`],['Plan',m=>esc(m.Plan)],['Expiry',m=>m.ExpiryDate],['Status',m=>bd(m.MStatus)],['Pending',m=>n(m.Pending)>0?`<b style="color:var(--bad)">${money(m.Pending)}</b>`:money(0)],['',m=>memberActions(m)]],L);}
+/* ===== Member action icons (added) ===== */
+function phoneOk(v){const d=String(v||'').replace(/\D/g,'');return d.length>=10&&d.length<=15&&!/^(\d)\1+$/.test(d);}
+function telNo(v){const s=String(v||''),d=s.replace(/\D/g,'');return (s.trim().charAt(0)==='+'||d.length>10&&d.charAt(0)!=='0'?'+':'')+d;}
+function memberActions(m){
+  const id=m.MemberID,who=esc(m.Name).replace(/"/g,'&quot;');
+  const svg=p=>`<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
+  const I={
+    view:svg('<path d="M2 12s3.6-7 10-7 10 7 10 7-3.600 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>'),
+    edit:svg('<path d="M17 3a2.85 2.85 0 0 1 4 4L7.500 20.500 2 22l1.500-5.500Z"/><path d="m15 5 4 4"/>'),
+    pay:svg('<path d="M19 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v3h-3a2 2 0 0 0 0 4h3v3a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6"/><path d="M21 12v4"/>'),
+    call:svg('<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.920Z"/>'),
+    wa:'<svg class="fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.030 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.450-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.050 0C5.495 0 .160 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.890-5.335 11.893-11.893a11.821 11.821 0 00-3.480-8.413Z"/></svg>',
+    del:svg('<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M10 11v6M14 11v6"/>')};
+  const btn=(c,label,icon,click)=>`<button type="button" class="ma ${c}" title="${label}" aria-label="${label} – ${who}" ${click?`onclick="${click}"`:'disabled'}>${icon}</button>`;
+  const callOk=phoneOk(m.Mobile),waOk=phoneOk(m.WhatsApp||m.Mobile);
+  return `<span class="mact">`
+    +btn('','View',I.view,`viewMember('${id}')`)
+    +btn('','Edit',I.edit,`memberForm('${id}')`)
+    +btn('pay','Pay',I.pay,`payForm('${id}')`)
+    +(callOk?`<a class="ma call" href="tel:${telNo(m.Mobile)}" target="_top" title="Call" aria-label="Call – ${who}">${I.call}</a>`:btn('call','No valid mobile number',I.call,''))
+    +btn('wa',waOk?'WhatsApp':'No valid WhatsApp number',I.wa,waOk?`waMenu('${id}')`:'')
+    +btn('del','Delete',I.del,`delMember('${id}')`)
+    +`</span>`;
+}
 function mFields(isNew,m){const pn=DB.plans.filter(p=>p.Status!=='Inactive').map(p=>p.Name);if(m.Plan&&!pn.includes(m.Plan))pn.push(m.Plan);
   const F=[{k:'Name',l:'Full Name',r:1},{k:'Mobile',l:'Mobile Number',t:'tel',r:1},{k:'WhatsApp',l:'WhatsApp Number',t:'tel'},{k:'Email',l:'Email Address',t:'email'},{k:'Gender',l:'Gender',t:'select',o:['Male','Female','Other']},{k:'DOB',l:'Date of Birth',t:'date'},{k:'JoinDate',l:'Joining Date',t:'date'},{k:'Status',l:'Status',t:'select',o:['Active','Inactive']},{k:'Plan',l:'Membership Plan',t:'select',o:pn,h:1},{k:'StartDate',l:'Membership Start Date',t:'date',h:1,r:1},{k:'ExpiryDate',l:'Membership Expiry Date',t:'date',r:1},{k:'TotalFees',l:'Total Membership Fees',t:'number',h:1},{k:'Discount',l:'Discount',t:'number',h:1},{k:'Final',l:'Final Payable',ro:1}];
   F.push({k:'Paid',l:'Amount Paid Now',t:'number',h:1},{k:'Mode',l:'Payment Mode',t:'select',o:MODES},{k:'Reference',l:'Transaction Reference'});
